@@ -52,9 +52,12 @@ INSTALLED_APPS = [
     'tagset',
     'tark_drf',
     'tark_web',
+    'monitoring',
 ]
 
 MIDDLEWARE = [
+    # Keep first so request timing includes every other middleware.
+    'monitoring.middleware.PrometheusMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',

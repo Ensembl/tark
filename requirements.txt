@@ -32,4 +32,5 @@ sqlparse==0.5.3
 uritemplate==4.1.1
 urllib3==1.26.8
 gunicorn==23.0.0
+prometheus-client==0.26.0
 whitenoise==6.0.0
