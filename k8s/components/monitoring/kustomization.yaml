@@ -1,0 +1,15 @@
+# Prometheus monitoring for Tark. Included by the staging and production
+# overlays only; fallback deliberately leaves it out.
+#
+# - Turns on gunicorn's multiprocess metrics (see gunicorn.conf.py) and exposes
+#   them on a cluster-internal "metrics" port 8001.
+# - Adds a ServiceMonitor so the Prometheus Operator scrapes that port.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+- servicemonitor.yaml
+
+patches:
+- path: deployment-patch.yaml
+- path: service-patch.yaml

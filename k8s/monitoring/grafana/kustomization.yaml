@@ -1,0 +1,20 @@
+# Tark Grafana dashboard, picked up by the kube-prometheus-stack Grafana sidecar
+# (it loads any ConfigMap labelled grafana_dashboard: "1").
+#
+# Apply once per cluster into the namespace the sidecar watches, NOT per Tark
+# environment - the dashboard's Environment dropdown switches between
+# tark-production, tark-staging and tark-fallback:
+#
+#   kubectl apply -k k8s/monitoring/grafana -n <grafana-namespace>
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+generatorOptions:
+  disableNameSuffixHash: true
+  labels:
+    grafana_dashboard: "1"
+
+configMapGenerator:
+- name: tark-grafana-dashboard
+  files:
+  - tark-dashboard.json

@@ -1,0 +1,19 @@
+# Tells the Prometheus Operator to scrape Tark's gunicorn metrics port.
+# No namespaceSelector: it only matches the Service in its own namespace,
+# which the including overlay sets (tark-staging or tark-production).
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tark-django
+  labels:
+    # Must match the Prometheus resource's serviceMonitorSelector.
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: django
+  endpoints:
+  - port: metrics
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s

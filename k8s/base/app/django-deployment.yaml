@@ -20,6 +20,10 @@ spec:
         imagePullPolicy: Always
         command: ["gunicorn"]
         args: [
+            # Metrics hooks only activate when PROMETHEUS_MULTIPROC_DIR is set,
+            # which the monitoring component does for staging and production.
+            "--config",
+            "/code/gunicorn.conf.py",
             "--bind",
             "0.0.0.0:8000",
             "--timeout",
@@ -29,4 +33,5 @@ spec:
             "tark.wsgi:application"
           ]
         ports:
-        - containerPort: 8000
+        - name: http
+          containerPort: 8000

@@ -1,0 +1,13 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: django-cluster-ip-service
+  labels:
+    # Selected by the ServiceMonitor in servicemonitor.yaml.
+    app: django
+spec:
+  ports:
+  # Cluster-internal only: the ingress routes to port 8000.
+  - name: metrics
+    port: 8001
+    targetPort: metrics
