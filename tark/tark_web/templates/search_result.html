@@ -568,6 +568,12 @@
 
     <div class="container-fluid" style="padding-top:20px;">
 
+        {% if search_error %}
+        <div class="alert alert-danger" role="alert">
+            <i class="glyphicon glyphicon-exclamation-sign"></i> {{ search_error }}
+        </div>
+        {% endif %}
+
         <!-- Info -->
         <div class="panel panel-info ">
             <div class="panel-heading"><i class="glyphicon glyphicon-info-sign"></i> <strong>Search Results: </strong>

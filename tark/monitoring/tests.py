@@ -96,6 +96,15 @@ class PrometheusMiddlewareTests(SimpleTestCase):
 
 
 class QueryMetricsTests(SimpleTestCase):
+    def test_every_configured_database_is_exported(self):
+        from django.conf import settings
+        for alias in settings.DATABASES:
+            self.assertIsNotNone(
+                REGISTRY.get_sample_value('tark_db_query_duration_seconds_count',
+                                          {'alias': alias}),
+                f'no series for database alias {alias!r}',
+            )
+
     def test_wrapper_is_installed_once(self):
         connection = SimpleNamespace(execute_wrappers=[])
         install_query_metrics(sender=None, connection=connection)
