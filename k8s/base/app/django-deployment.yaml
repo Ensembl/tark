@@ -30,6 +30,13 @@ spec:
             "300",
             "--workers",
             "$(WORKERS)",
+            # Threaded workers: each process serves several requests at once,
+            # so a few slow requests (long DB queries) can't take every slot.
+            # Request capacity per pod is WORKERS x threads.
+            "--worker-class",
+            "gthread",
+            "--threads",
+            "4",
             "tark.wsgi:application"
           ]
         ports:

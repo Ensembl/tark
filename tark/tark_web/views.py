@@ -20,7 +20,6 @@ from __future__ import unicode_literals
 from django.shortcuts import render
 from release.utils.release_utils import ReleaseUtils
 from .forms import DiffForm
-import requests
 from tark_web.forms import SearchForm, FormUtils, DiffFormRelease
 import json
 import logging
@@ -33,37 +32,28 @@ from transcript.utils.search_utils import SearchUtils
 # Get an instance of a logger
 logger = logging.getLogger("tark")
 
-# Seconds to wait for the internal search API. Kept below the gunicorn worker
-# timeout (300s) so a slow search fails cleanly instead of killing the worker.
-SEARCH_API_TIMEOUT = 120
-
 SEARCH_ERROR_MESSAGE = "The search could not be completed. Please try again later."
 
 
-def fetch_search_results(search_url, search_identifier):
+def fetch_search_results(request, query_url, search_identifier):
     """
-    Call the internal transcript search API.
+    Call the transcript search API in-process.
 
     Returns the decoded JSON on success, or None on failure. Every failure is
-    logged with enough detail (status code, response snippet or exception) to
-    find the upstream cause.
+    logged with the status code and the start of the response body.
     """
-    try:
-        response = requests.get(search_url, timeout=SEARCH_API_TIMEOUT)
-    except requests.RequestException as exc:
-        logger.error("Error from search: identifier=%s request failed: %r", search_identifier, exc)
-        return None
+    response = ApiUtils.internal_get(request, query_url)
 
     if response.status_code != 200:
         logger.error("Error from search: identifier=%s status=%s body=%s",
-                     search_identifier, response.status_code, response.text[:200])
+                     search_identifier, response.status_code, " ".join(response.text[:200].split()))
         return None
 
     try:
         return response.json()
     except ValueError:
         logger.error("Error from search: identifier=%s invalid JSON body=%s",
-                     search_identifier, response.text[:200])
+                     search_identifier, " ".join(response.text[:200].split()))
         return None
 
 
@@ -92,7 +82,7 @@ def diff_home(request):
             form_data_dict = form.get_cleaned_data()
 
             transcript_diff_url = ApiUtils.get_feature_diff_url(request, "transcript", form_data_dict)
-            response = requests.get(transcript_diff_url)
+            response = ApiUtils.internal_get(request, transcript_diff_url)
 
             if response.status_code == 200:
                 diff_result = response.json()
@@ -176,11 +166,10 @@ def fetch_sequence(request, feature_type, stable_id, stable_id_version,
 
 def search_link(request, search_identifier):
     search_form = SearchForm(request.POST)
-    host_url = ApiUtils.get_host_url(request)
 
     query_url = "/api/transcript/search/?identifier_field=" + search_identifier + \
                 "&expand=transcript_release_set,genes,translations"
-    search_result = fetch_search_results(host_url + query_url, search_identifier)
+    search_result = fetch_search_results(request, query_url, search_identifier)
     search_error = None
     if search_result is None:
         search_result = []
@@ -196,7 +185,6 @@ def search_home(request):
     """
     View function for search query page
     """
-    host_url = ApiUtils.get_host_url(request)
     search_identifier = ""
     query_url = "/api/transcript/search/?expand=transcript_release_set,genes,translations&identifier_field="
         
@@ -211,7 +199,7 @@ def search_home(request):
             search_identifier = search_identifier.replace(" ", "")
             search_form = SearchForm(request.GET)
             query_url = query_url + search_identifier
-            search_result = fetch_search_results(host_url + query_url, search_identifier)
+            search_result = fetch_search_results(request, query_url, search_identifier)
             if search_result is not None:
                 return render(
                     request,
@@ -233,7 +221,7 @@ def search_home(request):
             # replace white space
             search_identifier = search_identifier.replace(" ", "")
             query_url = query_url + search_identifier
-            search_result = fetch_search_results(host_url + query_url, search_identifier)
+            search_result = fetch_search_results(request, query_url, search_identifier)
             if search_result is not None:
                 return render(
                     request,
@@ -428,8 +416,6 @@ def feature_diff(request, feature, from_release, to_release, direction="changed"
 
 
 def transcript_details(request, stable_id_with_version, search_identifier=""):
-    host_url = ApiUtils.get_host_url(request)
-
     has_stable_id_version = len(stable_id_with_version.split(".")) > 1
 
     if not has_stable_id_version:
@@ -446,7 +432,7 @@ def transcript_details(request, stable_id_with_version, search_identifier=""):
                         "&assembly_name=" + assembly_name + \
                         "&expand_all=true"
     
-    response = requests.get(host_url + query_url_details)
+    response = ApiUtils.internal_get(request, query_url_details)
 
     transcript_details = {}
     translation_stable_id = ""
@@ -471,7 +457,7 @@ def transcript_details(request, stable_id_with_version, search_identifier=""):
     # Prepare translations table data
     translation_data = {}
     try:
-        trns = requests.get(host_url + "/api/translation/stable_id/" + translation_stable_id + "/")
+        trns = ApiUtils.internal_get(request, "/api/translation/stable_id/" + translation_stable_id + "/")
 
         translation_data = trns.json()
     except:        
@@ -490,7 +476,7 @@ def transcript_details(request, stable_id_with_version, search_identifier=""):
 
         query_url_history = "/api/transcript/?stable_id=" + identifier + \
                             "&expand=transcript_release_set"
-        response = requests.get(host_url + query_url_history)
+        response = ApiUtils.internal_get(request, query_url_history)
 
         if response.status_code == 200:
             search_result = response.json()
