@@ -29,9 +29,29 @@ import glob
 import os
 
 from prometheus_client import CollectorRegistry, multiprocess, start_http_server
+from prometheus_client.core import GaugeMetricFamily
 
 MULTIPROC_DIR = os.environ.get("PROMETHEUS_MULTIPROC_DIR")
 METRICS_PORT = int(os.environ.get("METRICS_PORT", "8001"))
+
+
+class RequestSlotsCollector:
+    """
+    Exposes how many requests this pod can handle at once (workers x threads),
+    so dashboards can draw in-flight requests against the real limit in every
+    environment. A plain collector rather than a Gauge: in multiprocess mode a
+    Gauge would be written to the shared files and reported twice.
+    """
+
+    def __init__(self, slots):
+        self.slots = slots
+
+    def collect(self):
+        yield GaugeMetricFamily(
+            "tark_gunicorn_request_slots",
+            "Requests this pod can handle at once (gunicorn workers x threads).",
+            value=self.slots,
+        )
 
 
 def on_starting(server):
@@ -49,6 +69,8 @@ def when_ready(server):
         return
     registry = CollectorRegistry()
     multiprocess.MultiProcessCollector(registry)
+    # With the sync worker class threads is 1, so this is just the worker count.
+    registry.register(RequestSlotsCollector(server.cfg.workers * server.cfg.threads))
     start_http_server(METRICS_PORT, registry=registry)
     server.log.info("Serving Prometheus metrics on port %s", METRICS_PORT)
 

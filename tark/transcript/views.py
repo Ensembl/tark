@@ -29,7 +29,6 @@ from tark.views import DataTableListApi
 from tark.utils.schema_utils import SchemaUtils
 from rest_framework.pagination import PageNumberPagination
 from tark_web.utils.apiutils import ApiUtils
-import requests
 from translation.models import Translation
 from rest_framework.response import Response
 from tark.utils.request_utils import RequestUtils
@@ -136,13 +135,12 @@ class TranscriptDiff(generics.ListAPIView):
     def get_search_results(self, request, diff_query_params, attach_translation_seq=True, attach_exon_seq=True,
                            attach_gene=True, attach_mane=True, attach_cds=True):
 
-        host_url = ApiUtils.get_host_url(request)
         query_url = "/api/transcript/?"
 
         query_param_string = RequestUtils.get_query_param_string(diff_query_params)
         query_url = query_url + query_param_string
 
-        response = requests.get(host_url + query_url)
+        response = ApiUtils.internal_get(request, query_url)
         if response.status_code == 200:
             search_result = response.json()
 

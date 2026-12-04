@@ -22,7 +22,7 @@ from rest_framework import generics
 from django.db.models import Q
 from rest_framework.pagination import LimitOffsetPagination
 from tark.utils.schema_utils import SchemaUtils
-import requests
+from tark_web.utils.apiutils import ApiUtils
 import json
 from django.http.response import JsonResponse
 from transcript.models import Transcript
@@ -179,15 +179,8 @@ def datatable_fetch(request, table_name):
     draw = request.GET.get('draw', None)
     server_side = request.GET.get('serverSide', False)
 
-    hostname = request.get_host()
-    http_protocal = 'https' if request.is_secure() else 'http'
-
-    # print('hostname ' + hostname)
-    # print('http_protocal ' + http_protocal)
-    host_url = http_protocal + '://' + hostname + '/'
     if draw is None and server_side is False:
-        url = host_url + table_name + "/nopagination"
-        response = requests.get(url)
+        response = ApiUtils.internal_get(request, "/" + table_name + "/nopagination")
         json_data = json.loads(response.text)
         data = {"data": json_data}
         return JsonResponse(data, safe=False)

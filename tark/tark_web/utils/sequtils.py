@@ -25,7 +25,6 @@ import re
 import platform
 import time
 from tark_web.utils.apiutils import ApiUtils
-import requests
 from translation.models import Translation
 from tark.utils.exon_utils import ExonUtils
 from exon.models import Exon
@@ -63,7 +62,6 @@ class TarkSeqUtils(object):
         if source_name is not None:
             source_name = source_name.lower()
 
-        host_url = ApiUtils.get_host_url(request)
         query_url = ""
         if release_short_name is not None and assembly_name is not None and source_name is not None:
             query_url = "/api/" + feature_type.lower() + "/?stable_id=" + stable_id + \
@@ -78,7 +76,7 @@ class TarkSeqUtils(object):
                         "&expand=sequence"
 
         sequence = None
-        response = requests.get(host_url + query_url)
+        response = ApiUtils.internal_get(request, query_url)
         if response.status_code == 200:
             response_result = response.json()
             if "results" in response_result and len(response_result["results"]) > 0:
@@ -102,7 +100,6 @@ class TarkSeqUtils(object):
         if source_name is not None:
             source_name = source_name.lower()
 
-        host_url = ApiUtils.get_host_url(request)
         query_url = ""
         if release_short_name is not None and assembly_name is not None and source_name is not None:
             query_url = "/api/" + feature_type.lower() + "/?stable_id=" + stable_id + \
@@ -116,7 +113,7 @@ class TarkSeqUtils(object):
                         "&expand_all=true"
 
         sequence = None
-        response = requests.get(host_url + query_url)
+        response = ApiUtils.internal_get(request, query_url)
         if response.status_code == 200:
             response_result = response.json()
             if "results" in response_result and len(response_result["results"]) > 0:

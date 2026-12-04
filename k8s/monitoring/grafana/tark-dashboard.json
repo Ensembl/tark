@@ -790,7 +790,7 @@
       "type": "timeseries",
       "id": 14,
       "title": "In-flight requests by pod",
-      "description": "Concurrent requests per pod. Compare with the WORKERS setting (10 in production): reaching it means requests are queueing.",
+      "description": "Concurrent requests per pod against its capacity (dashed red line: gunicorn workers x threads, from tark_gunicorn_request_slots). When a pod's line reaches capacity, new requests queue until a slot frees up. Check \"Requests / sec by view\" for a burst at the same time.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -810,6 +810,15 @@
           "expr": "sum by (pod) (tark_http_requests_in_progress{namespace=\"$namespace\", pod=~\"$pod\"})",
           "legendFormat": "{{pod}}",
           "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "max(tark_gunicorn_request_slots{namespace=\"$namespace\", pod=~\"$pod\"})",
+          "legendFormat": "capacity per pod",
+          "refId": "B"
         }
       ],
       "fieldConfig": {
@@ -831,7 +840,37 @@
             "mode": "palette-classic"
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "capacity per pod"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 1
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
