@@ -23,11 +23,20 @@ class MonitoringConfig(AppConfig):
     verbose_name = 'Prometheus monitoring'
 
     def ready(self):
+        from django.conf import settings
         from django.db.backends.signals import connection_created
 
         from monitoring.db import install_query_metrics
+        from monitoring.metrics import DB_QUERY_DURATION
 
         connection_created.connect(
             install_query_metrics,
             dispatch_uid='monitoring.install_query_metrics',
         )
+
+        # Export a zero series for every configured database. Otherwise a
+        # database that is rarely queried (e.g. "default", which the router
+        # only uses for Django's auth/session tables) has no series at all
+        # and silently disappears from the dashboard.
+        for alias in settings.DATABASES:
+            DB_QUERY_DURATION.labels(alias)

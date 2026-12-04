@@ -87,7 +87,7 @@
       "gridPos": {
         "x": 0,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -135,6 +135,65 @@
     {
       "type": "stat",
       "id": 2,
+      "title": "Requests in time range",
+      "description": "Total HTTP responses served by the selected pods over the dashboard's selected time range. Counter resets from pod restarts are handled.",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 4
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "expr": "sum(increase(tark_http_requests_total{namespace=\"$namespace\", pod=~\"$pod\"}[$__range]))",
+          "legendFormat": "__auto",
+          "refId": "A",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "text",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "value",
+        "justifyMode": "auto",
+        "orientation": "auto"
+      }
+    },
+    {
+      "type": "stat",
+      "id": 3,
       "title": "5xx error ratio",
       "description": "Share of responses with a 5xx status. Amber above 1%, red above 5%.",
       "datasource": {
@@ -142,9 +201,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 5,
+        "x": 8,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -199,7 +258,7 @@
     },
     {
       "type": "stat",
-      "id": 3,
+      "id": 4,
       "title": "p95 latency",
       "description": "95th percentile response time across all views.",
       "datasource": {
@@ -207,9 +266,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 10,
+        "x": 12,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -256,7 +315,7 @@
     },
     {
       "type": "stat",
-      "id": 4,
+      "id": 5,
       "title": "In-flight requests",
       "description": "Requests being handled right now, summed across gunicorn workers.",
       "datasource": {
@@ -264,9 +323,9 @@
         "uid": "${datasource}"
       },
       "gridPos": {
-        "x": 15,
+        "x": 16,
         "y": 0,
-        "w": 5,
+        "w": 4,
         "h": 4
       },
       "targets": [
@@ -313,7 +372,7 @@
     },
     {
       "type": "stat",
-      "id": 5,
+      "id": 6,
       "title": "Pods scraped",
       "description": "Pods whose metrics endpoint Prometheus reached on the last scrape.",
       "datasource": {
@@ -370,7 +429,7 @@
     },
     {
       "type": "row",
-      "id": 6,
+      "id": 7,
       "title": "Traffic",
       "collapsed": false,
       "gridPos": {
@@ -383,7 +442,7 @@
     },
     {
       "type": "timeseries",
-      "id": 7,
+      "id": 8,
       "title": "Requests / sec by status class",
       "description": "Responses grouped as 2xx, 3xx, 4xx, 5xx.",
       "datasource": {
@@ -446,7 +505,7 @@
     },
     {
       "type": "timeseries",
-      "id": 8,
+      "id": 9,
       "title": "Requests / sec by view (top 10)",
       "description": "Busiest views by URL name, or view path for unnamed URLs.",
       "datasource": {
@@ -509,7 +568,7 @@
     },
     {
       "type": "row",
-      "id": 9,
+      "id": 10,
       "title": "Latency",
       "collapsed": false,
       "gridPos": {
@@ -522,7 +581,7 @@
     },
     {
       "type": "timeseries",
-      "id": 10,
+      "id": 11,
       "title": "Response time percentiles",
       "description": "p50, p95 and p99 across all views, including middleware.",
       "datasource": {
@@ -603,7 +662,7 @@
     },
     {
       "type": "timeseries",
-      "id": 11,
+      "id": 12,
       "title": "p95 response time by view (top 10)",
       "description": "Slowest views at the 95th percentile.",
       "datasource": {
@@ -666,7 +725,7 @@
     },
     {
       "type": "timeseries",
-      "id": 12,
+      "id": 13,
       "title": "Unhandled exceptions by type",
       "description": "Exceptions raised by views, before Django turns them into 500s.",
       "datasource": {
@@ -729,7 +788,7 @@
     },
     {
       "type": "timeseries",
-      "id": 13,
+      "id": 14,
       "title": "In-flight requests by pod",
       "description": "Concurrent requests per pod. Compare with the WORKERS setting (10 in production): reaching it means requests are queueing.",
       "datasource": {
@@ -792,7 +851,7 @@
     },
     {
       "type": "row",
-      "id": 14,
+      "id": 15,
       "title": "Database",
       "collapsed": false,
       "gridPos": {
@@ -805,9 +864,9 @@
     },
     {
       "type": "timeseries",
-      "id": 15,
+      "id": 16,
       "title": "Queries / sec by database",
-      "description": "default = tark_django_manager, tark = the Tark data database.",
+      "description": "tark = the Tark data database (all reads). default = tark_django_manager, used only for Django auth/session tables, so it normally sits at 0.",
       "datasource": {
         "type": "prometheus",
         "uid": "${datasource}"
@@ -868,7 +927,7 @@
     },
     {
       "type": "timeseries",
-      "id": 16,
+      "id": 17,
       "title": "Query p95 by database",
       "description": "95th percentile time for a single query.",
       "datasource": {
@@ -931,7 +990,7 @@
     },
     {
       "type": "timeseries",
-      "id": 17,
+      "id": 18,
       "title": "Query errors by type",
       "description": "Queries that raised, e.g. OperationalError when MySQL drops the connection.",
       "datasource": {
@@ -994,7 +1053,7 @@
     },
     {
       "type": "row",
-      "id": 18,
+      "id": 19,
       "title": "Pods",
       "collapsed": false,
       "gridPos": {
@@ -1007,7 +1066,7 @@
     },
     {
       "type": "timeseries",
-      "id": 19,
+      "id": 20,
       "title": "Memory working set vs limit",
       "description": "Kubernetes OOM-kills the pod when the working set reaches the limit.",
       "datasource": {
@@ -1105,7 +1164,7 @@
     },
     {
       "type": "timeseries",
-      "id": 20,
+      "id": 21,
       "title": "CPU usage by pod",
       "description": "CPU cores used by the gunicorn container.",
       "datasource": {
@@ -1168,7 +1227,7 @@
     },
     {
       "type": "timeseries",
-      "id": 21,
+      "id": 22,
       "title": "Container restarts",
       "description": "Restarts in each interval. Check the pod's last termination reason for OOMKilled.",
       "datasource": {

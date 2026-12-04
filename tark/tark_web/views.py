@@ -33,6 +33,39 @@ from transcript.utils.search_utils import SearchUtils
 # Get an instance of a logger
 logger = logging.getLogger("tark")
 
+# Seconds to wait for the internal search API. Kept below the gunicorn worker
+# timeout (300s) so a slow search fails cleanly instead of killing the worker.
+SEARCH_API_TIMEOUT = 120
+
+SEARCH_ERROR_MESSAGE = "The search could not be completed. Please try again later."
+
+
+def fetch_search_results(search_url, search_identifier):
+    """
+    Call the internal transcript search API.
+
+    Returns the decoded JSON on success, or None on failure. Every failure is
+    logged with enough detail (status code, response snippet or exception) to
+    find the upstream cause.
+    """
+    try:
+        response = requests.get(search_url, timeout=SEARCH_API_TIMEOUT)
+    except requests.RequestException as exc:
+        logger.error("Error from search: identifier=%s request failed: %r", search_identifier, exc)
+        return None
+
+    if response.status_code != 200:
+        logger.error("Error from search: identifier=%s status=%s body=%s",
+                     search_identifier, response.status_code, response.text[:200])
+        return None
+
+    try:
+        return response.json()
+    except ValueError:
+        logger.error("Error from search: identifier=%s invalid JSON body=%s",
+                     search_identifier, response.text[:200])
+        return None
+
 
 def web_home(request):
     """
@@ -147,12 +180,16 @@ def search_link(request, search_identifier):
 
     query_url = "/api/transcript/search/?identifier_field=" + search_identifier + \
                 "&expand=transcript_release_set,genes,translations"
-    response = requests.get(host_url + query_url)
-    if response.status_code == 200:
-        search_result = response.json()
-        return render(request, 'search_result.html', context={'form': search_form,
-                                                              'search_result': search_result,
-                                                              'search_identifier': search_identifier})
+    search_result = fetch_search_results(host_url + query_url, search_identifier)
+    search_error = None
+    if search_result is None:
+        search_result = []
+        search_error = SEARCH_ERROR_MESSAGE
+
+    return render(request, 'search_result.html', context={'form': search_form,
+                                                          'search_result': search_result,
+                                                          'search_identifier': search_identifier,
+                                                          'search_error': search_error})
 
 
 def search_home(request):
@@ -174,9 +211,8 @@ def search_home(request):
             search_identifier = search_identifier.replace(" ", "")
             search_form = SearchForm(request.GET)
             query_url = query_url + search_identifier
-            response = requests.get(host_url + query_url)
-            if response.status_code == 200:
-                search_result = response.json()
+            search_result = fetch_search_results(host_url + query_url, search_identifier)
+            if search_result is not None:
                 return render(
                     request,
                     'search_result.html',
@@ -186,8 +222,6 @@ def search_home(request):
                         'search_identifier': search_identifier
                     }
                 )
-            else:
-                logger.error("Error from search")
 
         else:
             search_form = SearchForm()
@@ -199,9 +233,8 @@ def search_home(request):
             # replace white space
             search_identifier = search_identifier.replace(" ", "")
             query_url = query_url + search_identifier
-            response = requests.get(host_url + query_url)
-            if response.status_code == 200:
-                search_result = response.json()
+            search_result = fetch_search_results(host_url + query_url, search_identifier)
+            if search_result is not None:
                 return render(
                     request,
                     'search_result.html',
@@ -211,8 +244,6 @@ def search_home(request):
                         'search_identifier': search_identifier
                     }
                 )
-            else:
-                logger.error("Error from search")
         else:
             logger.error(search_form.errors)
     else:
