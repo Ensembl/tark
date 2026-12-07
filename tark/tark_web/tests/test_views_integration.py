@@ -20,7 +20,9 @@ from unittest import mock
 import requests
 from rest_framework.test import APITestCase
 
+from tark import views as tark_views
 from tark_web import views
+from tark_web.utils.apiutils import InternalApiResponse
 
 
 def no_http(*args, **kwargs):
@@ -118,3 +120,70 @@ class WebViewsInProcessApiTest(APITestCase):
         self.assertEqual(details["stable_id_version"], 10)
         self.assertEqual(details["genes"][0]["stable_id"], "ENSG00000161533")
         self.assertEqual([t["stable_id"] for t in response.context["transcript_history"]], ["ENST00000293217"])
+
+    # The diff page (POST /web/diff/) calls /api/transcript/diff/ in-process.
+
+    def post_diff(self, diff_me="ENST00000293217.10", diff_with="ENST00000293217.10"):
+        return self.client.post("/web/diff/", {
+            "diff_me_stable_id": diff_me, "diff_me_assembly": "GRCh38",
+            "diff_me_release": "96", "diff_me_source": "Ensembl",
+            "diff_with_stable_id": diff_with, "diff_with_assembly": "GRCh38",
+            "diff_with_release": "96", "diff_with_source": "Ensembl",
+        }, format="multipart")
+
+    def test_diff_page_shows_the_comparison(self, mock_lrg, mock_send):
+        response = self.post_diff()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "diff_compare_result.html")
+        self.assertEqual(response.context["diff_result"]["results"]["diff_me_stable_id"], "ENST00000293217")
+        html = response.content.decode()
+        self.assertNotIn("No results for the given query", html)
+        self.assertNotIn('class="alert alert-danger"', html)
+
+    def test_diff_page_transcript_not_found_shows_no_results(self, mock_lrg, mock_send):
+        response = self.post_diff(diff_with="ENST00000999999.1")
+
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        self.assertIn("No results for the given query", html)
+        self.assertNotIn('class="alert alert-danger"', html)
+
+    def test_diff_page_shows_error_when_the_diff_fails(self, mock_lrg, mock_send):
+        with mock.patch("tark_web.views.ApiUtils.internal_get", return_value=InternalApiResponse(503)), \
+                self.assertLogs("tark", level="ERROR") as logs:
+            response = self.post_diff()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["diff_error"], views.DIFF_ERROR_MESSAGE)
+        html = response.content.decode()
+        self.assertIn('class="alert alert-danger"', html)
+        self.assertIn(views.DIFF_ERROR_MESSAGE, html)
+        self.assertNotIn("No results for the given query", html)
+        self.assertIn("status=503", logs.output[0])
+
+    # Client-side DataTables data (GET /web/datatable_clientside/<table>/...).
+
+    def test_datatable_clientside_returns_all_rows(self, mock_lrg, mock_send):
+        # The page's DataTables request, which always sends serverSide=false.
+        response = self.client.get("/web/datatable_clientside/release/GRCh38/96/Ensembl/", {"serverSide": "false"})
+
+        self.assertEqual(response.status_code, 200)
+        rows = response.json()["data"]
+        self.assertGreater(len(rows), 0)
+        self.assertIn("shortname", rows[0])
+
+    def test_datatable_clientside_unknown_table_is_404(self, mock_lrg, mock_send):
+        response = self.client.get("/web/datatable_clientside/nosuchtable/GRCh38/96/Ensembl/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {"data": [], "error": tark_views.DATATABLE_ERROR_MESSAGE})
+
+    def test_datatable_clientside_timeout_is_503(self, mock_lrg, mock_send):
+        with mock.patch("tark.views.ApiUtils.internal_get", return_value=InternalApiResponse(503)), \
+                self.assertLogs("tark", level="ERROR") as logs:
+            response = self.client.get("/web/datatable_clientside/release/GRCh38/96/Ensembl/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.json()["data"], [])
+        self.assertIn("Error fetching table release: status=503", logs.output[0])

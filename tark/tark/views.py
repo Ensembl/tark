@@ -16,6 +16,7 @@
 """
 
 from __future__ import unicode_literals
+import logging
 from django.shortcuts import render
 from release.utils.release_utils import ReleaseUtils
 from rest_framework import generics
@@ -23,12 +24,15 @@ from django.db.models import Q
 from rest_framework.pagination import LimitOffsetPagination
 from tark.utils.schema_utils import SchemaUtils
 from tark_web.utils.apiutils import ApiUtils
-import json
 from django.http.response import JsonResponse
 from transcript.models import Transcript
 from tark_web.forms import CompareSetForm
 from tark.drf.serializers import StatusSerializer
 from rest_framework.response import Response
+
+logger = logging.getLogger("tark")
+
+DATATABLE_ERROR_MESSAGE = "The table could not be loaded. Please try again later."
 
 
 def index(request):
@@ -176,16 +180,17 @@ def datatable_view(request, table_name, assembly_name, release_name, source_name
 
 
 def datatable_fetch(request, table_name):
-    draw = request.GET.get('draw', None)
-    server_side = request.GET.get('serverSide', False)
-
-    if draw is None and server_side is False:
-        response = ApiUtils.internal_get(request, "/" + table_name + "/nopagination")
-        json_data = json.loads(response.text)
-        data = {"data": json_data}
-        return JsonResponse(data, safe=False)
-
-    return JsonResponse(json_data, safe=False)
+    """
+    All rows of a table for a DataTables table in client-side mode, from the
+    table's /api/<table_name>/nopagination/ endpoint. (Server-side tables use
+    the datatable_serverside URLs instead.)
+    """
+    response = ApiUtils.internal_get(request, "/api/" + table_name + "/nopagination/")
+    if response.status_code != 200:
+        if response.status_code != 404:
+            logger.error("Error fetching table %s: status=%s", table_name, response.status_code)
+        return JsonResponse({"data": [], "error": DATATABLE_ERROR_MESSAGE}, status=response.status_code)
+    return JsonResponse({"data": response.json()})
 
 
 

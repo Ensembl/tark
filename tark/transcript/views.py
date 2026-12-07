@@ -29,7 +29,9 @@ from tark.utils.schema_utils import SchemaUtils
 from rest_framework.pagination import PageNumberPagination
 from tark_web.utils.apiutils import ApiUtils
 from translation.models import Translation
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.response import Response
+from tark.request_deadline import RequestDeadlineExceeded
 from tark.utils.request_utils import RequestUtils
 from django.db.models import Prefetch
 from exon.models import Exon, ExonTranscript
@@ -175,6 +177,15 @@ class TranscriptDiff(generics.ListAPIView):
 
         return Response(compare_results)
 
+    @staticmethod
+    def describe_diff_query(diff_query_params):
+        stable_id = diff_query_params.get("stable_id") or ""
+        if diff_query_params.get("stable_id_version"):
+            stable_id += "." + diff_query_params["stable_id_version"]
+        return "%s in release %s (%s, %s)" % (
+            stable_id, diff_query_params.get("release_short_name"),
+            diff_query_params.get("assembly_name"), diff_query_params.get("source_name"))
+
     def get_search_results(self, request, diff_query_params, attach_translation_seq=True, attach_exon_seq=True,
                            attach_gene=True, attach_mane=True, attach_cds=True):
 
@@ -184,8 +195,23 @@ class TranscriptDiff(generics.ListAPIView):
         query_url = query_url + query_param_string
 
         response = ApiUtils.internal_get(request, query_url)
-        if response.status_code == 200:
-            search_result = response.json()
+        if response.status_code == 503:
+            # A query hit the per-query limit or the request deadline; the
+            # deadline middleware turns this into the 503 "took too long" response.
+            raise RequestDeadlineExceeded("transcript lookup for the diff took too long")
+        if response.status_code != 200:
+            # internal_get has already logged why.
+            raise APIException("Could not look up the transcript to compare.")
+        search_result = response.json()
+
+        # The comparison needs exactly one transcript on each side.
+        found = search_result.get("count")
+        if found != 1:
+            description = self.describe_diff_query(diff_query_params)
+            if not found:
+                raise NotFound("Transcript not found: " + description)
+            raise ValidationError("%s transcripts match %s; give the stable ID with its version."
+                                  % (found, description))
 
         if search_result is not None and "count" in search_result and search_result[
             "count"] == 1 and "results" in search_result:

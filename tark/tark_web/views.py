@@ -33,6 +33,7 @@ from transcript.utils.search_utils import SearchUtils
 logger = logging.getLogger("tark")
 
 SEARCH_ERROR_MESSAGE = "The search could not be completed. Please try again later."
+DIFF_ERROR_MESSAGE = "The comparison could not be completed. Please try again later."
 
 
 def fetch_search_results(request, query_url, search_identifier):
@@ -74,6 +75,7 @@ def diff_home(request):
     """
     # Render the HTML template index.html with data in the context variable
     diff_result = {}
+    diff_error = None
     diff_release = False
 
     if request.method == 'POST':
@@ -86,11 +88,16 @@ def diff_home(request):
 
             if response.status_code == 200:
                 diff_result = response.json()
-                # print(diff_result)
+            elif response.status_code != 404:
+                # 404: a transcript was not found, which the page reports as no results.
+                logger.error("Error from transcript diff: status=%s body=%s",
+                             response.status_code, " ".join(response.text[:200].split()))
+                diff_error = DIFF_ERROR_MESSAGE
 
             return render(request, 'diff_compare_result.html',
                           context={'form': form,
                                    'diff_result': diff_result,
+                                   'diff_error': diff_error,
                                    'diff_release': diff_release,
                                    'form_data_dict': form_data_dict})
         else:
