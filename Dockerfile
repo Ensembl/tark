@@ -50,8 +50,11 @@ ENV HOME=/home/myuser
 # Expose port
 EXPOSE 8000
 
-# Run gunicorn as the container's main process
-CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--timeout", "120", "tark.wsgi:application"]
-# for local testing
-# CMD ["gunicorn", "--bind", "0.0.0.0:8000", "--timeout", "120", "tark.wsgi:application", "--workers", "6"]
+# Run gunicorn as the container's main process (used by Docker Compose; Kubernetes
+# sets its own args in k8s/base/app/django-deployment.yaml).
+# Threaded workers, as in Kubernetes: a single sync worker is held by any idle
+# connection (browsers open spare ones) until --timeout kills it, stalling every
+# request behind it. Extra gunicorn flags can be passed with GUNICORN_CMD_ARGS.
+CMD ["gunicorn", "--config", "/code/gunicorn.conf.py", "--bind", "0.0.0.0:8000", "--timeout", "120", \
+     "--workers", "2", "--worker-class", "gthread", "--threads", "4", "tark.wsgi:application"]
 # CMD ["python", "tark/manage.py", "runserver", "0.0.0.0:8000"]
