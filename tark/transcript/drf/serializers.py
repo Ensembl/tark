@@ -15,6 +15,7 @@
    limitations under the License.
 """
 
+from django.db import models
 from rest_framework import serializers
 from drf_spectacular.utils import extend_schema_field
 from tark_drf.utils.drf_mixin import SerializerMixin
@@ -86,7 +87,26 @@ class TranscriptGeneSerializer(serializers.ModelSerializer):
 
 
 
+class TranscriptListSerializer(serializers.ListSerializer):
+    """
+    Looks up the MANE matches of every transcript in the list with a fixed
+    number of queries, rather than several queries per transcript.
+    """
+
+    def to_representation(self, data):
+        transcripts = list(data.all() if isinstance(data, models.manager.BaseManager) else data)
+        self.child.mane_by_transcript_id = Transcript.fetch_mane_for_transcript_ids(
+            [transcript.pk for transcript in transcripts])
+        try:
+            return super().to_representation(transcripts)
+        finally:
+            self.child.mane_by_transcript_id = None
+
+
 class TranscriptSerializer(SerializerMixin, serializers.ModelSerializer):
+    # Set by TranscriptListSerializer while it serializes a list.
+    mane_by_transcript_id = None
+
     MANY2ONE_SERIALIZER = {Transcript.MANY2ONE_RELATED['SEQUENCE']: SequenceSerializer,
                            Transcript.MANY2ONE_RELATED['ASSEMBLY']: AssemblySerializer}
     ONE2MANY_SERIALIZER = {Transcript.ONE2MANY_RELATED['RELEASE_SET']: ReleaseSetSerializer,
@@ -99,7 +119,10 @@ class TranscriptSerializer(SerializerMixin, serializers.ModelSerializer):
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
-        mane_transcript = Transcript.fetch_mane_transcript_and_type(transcript_id=obj.pk)
+        mane_by_transcript_id = self.mane_by_transcript_id
+        if mane_by_transcript_id is None:
+            mane_by_transcript_id = Transcript.fetch_mane_for_transcript_ids([obj.pk])
+        mane_transcript = mane_by_transcript_id.get(obj.pk)
         if mane_transcript is not None:
             if "mane_transcript_stableid" in mane_transcript:
                 data['mane_transcript'] = mane_transcript["mane_transcript_stableid"]
@@ -137,6 +160,7 @@ class TranscriptSerializer(SerializerMixin, serializers.ModelSerializer):
 
     class Meta:
         model = Transcript
+        list_serializer_class = TranscriptListSerializer
         fields = CommonFields.COMMON_FIELD_SET + ('exon_set_checksum', 'transcript_checksum',
                                                   'sequence', 'biotype') + (
             'three_prime_utr_start', 'three_prime_utr_end', 'three_prime_utr_seq', 'three_prime_utr_checksum',
@@ -160,6 +184,7 @@ class TranscriptDataTableSerializer(TranscriptSerializer):
 
     class Meta:
         model = Transcript
+        list_serializer_class = TranscriptListSerializer
         fields = CommonFields.COMMON_FIELD_SET + ('genes',)
 
 
