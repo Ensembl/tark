@@ -25,3 +25,11 @@ DATABASE_PORT = ''
 DATABASE_USER = ''
 DATABASE_PASSWORD = ''
 ALLOWED_HOSTS = ['localhost', '127.0.0.1']
+
+# Longest a single read-only SELECT may run before MySQL cancels it, in
+# seconds. 0 disables the limit.
+DB_QUERY_TIMEOUT_SECONDS = 60
+
+# Time budget for all of one request's database queries, in seconds (see
+# tark/request_deadline.py). 0 disables it.
+REQUEST_DEADLINE_SECONDS = 120

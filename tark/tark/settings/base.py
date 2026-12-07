@@ -101,11 +101,12 @@ DATABASE_ROUTERS = ['tark.routers.TarkRouter']
 # MySQL cancels any read-only SELECT that runs longer than this, with error 3024
 # (ER_QUERY_TIMEOUT). Set per connection; 0 disables it.
 # https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_max_execution_time
-DB_QUERY_TIMEOUT_SECONDS = secrets.DB_QUERY_TIMEOUT_SECONDS
+# The defaults are for secrets.py files made from an older secrets_template.py.
+DB_QUERY_TIMEOUT_SECONDS = getattr(secrets, 'DB_QUERY_TIMEOUT_SECONDS', 60)
 DB_QUERY_TIMEOUT_SQL = "SESSION max_execution_time={}".format(DB_QUERY_TIMEOUT_SECONDS * 1000)
 
 # Budget for all of one request's queries; see tark/request_deadline.py. 0 disables it.
-REQUEST_DEADLINE_SECONDS = secrets.REQUEST_DEADLINE_SECONDS
+REQUEST_DEADLINE_SECONDS = getattr(secrets, 'REQUEST_DEADLINE_SECONDS', 120)
 
 DATABASES = {
     'default': {
