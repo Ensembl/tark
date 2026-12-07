@@ -7,6 +7,8 @@ data:
   DJANGO_ENVIRONMENT: development
   DEBUG: "0"
   PYTHONPATH: /code/tark
+  # Longest a single database SELECT may run before MySQL cancels it (0 = no limit)
+  DB_QUERY_TIMEOUT_SECONDS: "60"
   # these guys allow the app to connect to the internet
   # https://www.ebi.ac.uk/seqdb/confluence/display/EXT/Web+Production+Kubernetes+Service
   HTTP_PROXY: http://hh-wwwcache.ebi.ac.uk:3128

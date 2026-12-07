@@ -27,6 +27,24 @@ DATABASE_PORT = os.getenv('DATABASE_PORT', '')
 DATABASE_USER = os.getenv('DATABASE_USER', '')
 DATABASE_PASSWORD = os.getenv('DATABASE_PASSWORD', '')
 DATABASE_HOST = os.getenv('DATABASE_HOST', '')
+
+
+def non_negative_int_env(name, default):
+    """Read a whole number of seconds from the environment; 0 means "no limit"."""
+    raw = os.getenv(name, default)
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a whole number of seconds, got {raw!r}")
+    if value < 0:
+        raise ValueError(f"{name} must be 0 (no limit) or positive, got {value}")
+    return value
+
+
+# Longest a single read-only SELECT may run before MySQL cancels it
+# (max_execution_time). 0 disables the limit.
+DB_QUERY_TIMEOUT_SECONDS = non_negative_int_env('DB_QUERY_TIMEOUT_SECONDS', '60')
+
 debug_value = os.getenv('DEBUG', "0")
 DEBUG = True if debug_value == "1" else False
 ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', "").split(" ")
