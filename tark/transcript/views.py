@@ -249,7 +249,14 @@ class TranscriptSearch(generics.ListAPIView):
     pagination_class = NotPaginatedSetPagination
 
     def get_queryset(self):
-        return eager_load_transcripts(Transcript.objects.order_by('pk'), self.request.query_params)
+        return Transcript.objects.all()
+
+    def filter_queryset(self, queryset):
+        # Eager-load (and order) after filtering, so it applies to the queryset
+        # that is actually serialized: a RefSeq CDS HGVS search such as
+        # NM_004006.2:c.4375C>T returns a new queryset instead of filtering this one.
+        queryset = super(TranscriptSearch, self).filter_queryset(queryset)
+        return eager_load_transcripts(queryset.order_by('pk'), self.request.query_params)
 
     def get(self, request, *args, **kwargs):
         result = super(TranscriptSearch, self).get(request, *args, **kwargs)

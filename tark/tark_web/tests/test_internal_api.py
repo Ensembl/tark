@@ -47,7 +47,7 @@ def broken_view(request):
 
 
 def deadline_view(request):
-    raise RequestDeadlineExceeded("Request deadline passed before running a query")
+    raise RequestDeadlineExceeded("request deadline passed before running a query")
 
 
 urlpatterns = [
@@ -112,7 +112,8 @@ class InternalGetTest(SimpleTestCase):
             response = ApiUtils.internal_get(self.request, "/slow/")
 
         self.assertEqual(response.status_code, 503)
-        self.assertEqual(logs.output, ["ERROR:tark:Internal API call stopped at the request deadline: /slow/"])
+        self.assertEqual(logs.output, [
+            "ERROR:tark:Internal API call took too long (request deadline passed before running a query): /slow/"])
 
     def test_works_with_drf_request_as_outer_request(self):
         from rest_framework.request import Request

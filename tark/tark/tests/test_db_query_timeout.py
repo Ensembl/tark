@@ -21,13 +21,13 @@ from django.conf import settings
 from django.db import OperationalError, connections
 from django.test import SimpleTestCase, TestCase
 
+from tark.request_deadline import ER_QUERY_TIMEOUT
 from tark.settings.secrets import non_negative_int_env
 
 # A SELECT that takes far longer than any limit used here.
 SLOW_SELECT = ("SELECT COUNT(*) FROM information_schema.COLLATIONS a, information_schema.COLLATIONS b, "
                "information_schema.COLLATIONS c, information_schema.COLLATIONS d")
 
-ER_QUERY_TIMEOUT = 3024
 
 
 # ./manage.py test tark.tests.test_db_query_timeout --settings=tark.settings.test

@@ -25,7 +25,10 @@ REQUEST_DEADLINE_SECONDS to finish its queries:
   instead of running it;
 * in the last DB_QUERY_TIMEOUT_SECONDS of the budget, each SELECT carries a
   MAX_EXECUTION_TIME hint for the time left, so MySQL cancels it at the
-  deadline rather than up to a whole per-query limit later.
+  deadline rather than up to a whole per-query limit later;
+* when MySQL cancels a SELECT (at the deadline, or at the per-query limit),
+  its error is raised as RequestDeadlineExceeded too, so the request gets the
+  same 503 "took too long" response either way.
 
 Work that runs no queries (pure Python) is not interrupted.
 """
@@ -35,19 +38,26 @@ import re
 import time
 
 from django.conf import settings
-from django.db import connections
+from django.db import OperationalError, connections
 from django.http import HttpResponse
 
 logger = logging.getLogger("tark")
 
 DEADLINE_MESSAGE = "The request took too long to complete. Please try again later."
 
+# MySQL's error when it stops a SELECT at max_execution_time or the hint.
+ER_QUERY_TIMEOUT = 3024
+
 # Optimizer hints are only allowed straight after the statement's first keyword.
 LEADING_SELECT = re.compile(r"^\s*SELECT\b", re.IGNORECASE)
 
 
 class RequestDeadlineExceeded(Exception):
-    """The request used up its REQUEST_DEADLINE_SECONDS budget."""
+    """
+    The request ran out of time for its database work: its
+    REQUEST_DEADLINE_SECONDS budget was spent, or MySQL stopped one of its
+    SELECTs at the deadline or at DB_QUERY_TIMEOUT_SECONDS.
+    """
 
 
 class DeadlineQueryWrapper(object):
@@ -63,13 +73,20 @@ class DeadlineQueryWrapper(object):
     def __call__(self, execute, sql, params, many, context):
         remaining_ms = int((self.deadline - time.monotonic()) * 1000)
         if remaining_ms <= 0:
-            raise RequestDeadlineExceeded("Request deadline passed before running a query")
+            raise RequestDeadlineExceeded("request deadline passed before running a query")
 
         # Only tighten MySQL's per-query limit when the deadline is the nearer
         # of the two; otherwise the session's max_execution_time applies.
-        if self.query_timeout_ms == 0 or remaining_ms < self.query_timeout_ms:
+        deadline_is_nearer = self.query_timeout_ms == 0 or remaining_ms < self.query_timeout_ms
+        if deadline_is_nearer:
             sql = add_max_execution_time_hint(sql, remaining_ms)
-        return execute(sql, params, many, context)
+        try:
+            return execute(sql, params, many, context)
+        except OperationalError as error:
+            if error.args and error.args[0] == ER_QUERY_TIMEOUT:
+                limit = "the request deadline" if deadline_is_nearer else "the per-query limit"
+                raise RequestDeadlineExceeded("MySQL stopped a query at " + limit) from error
+            raise
 
 
 def add_max_execution_time_hint(sql, milliseconds):
@@ -114,6 +131,6 @@ class RequestDeadlineMiddleware(object):
 
     def process_exception(self, request, exception):
         if isinstance(exception, RequestDeadlineExceeded):
-            logger.error("Request deadline (%ss) exceeded: %s", settings.REQUEST_DEADLINE_SECONDS, request.path)
+            logger.error("Request took too long (%s): %s", exception, request.path)
             return HttpResponse(DEADLINE_MESSAGE, status=503, content_type="text/plain")
         return None

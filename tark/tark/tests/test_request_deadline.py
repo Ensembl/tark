@@ -17,15 +17,17 @@
 
 from unittest import mock
 
+from django.conf import settings
 from django.db import OperationalError, connections
 from django.http import JsonResponse
 from django.test import RequestFactory, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import path
 
 from tark import request_deadline
-from tark.request_deadline import (DeadlineQueryWrapper, RequestDeadlineExceeded,
+from tark.request_deadline import (ER_QUERY_TIMEOUT, DeadlineQueryWrapper, RequestDeadlineExceeded,
                                    add_max_execution_time_hint)
-from tark.tests.test_db_query_timeout import ER_QUERY_TIMEOUT, SLOW_SELECT
+from tark.tests.test_db_query_timeout import SLOW_SELECT
+from tark_web.utils.apiutils import ApiUtils
 
 
 def run_wrapper(wrapper, sql):
@@ -60,6 +62,26 @@ class DeadlineQueryWrapperTest(SimpleTestCase):
         with self.assertRaises(RequestDeadlineExceeded):
             self.wrapper(0)(execute, "SELECT 1", None, False, {})
         execute.assert_not_called()
+
+    @mock.patch.object(request_deadline.time, "monotonic", return_value=1000.0)
+    def test_mysql_cancellation_raised_as_deadline_exceeded(self, _):
+        cancelled = OperationalError(ER_QUERY_TIMEOUT, "Query execution was interrupted")
+        execute = mock.Mock(side_effect=cancelled)
+        cases = [(10, "MySQL stopped a query at the request deadline"),   # hint added
+                 (119, "MySQL stopped a query at the per-query limit")]  # session limit applies
+        for remaining_seconds, message in cases:
+            with self.subTest(remaining_seconds=remaining_seconds):
+                with self.assertRaises(RequestDeadlineExceeded) as ctx:
+                    self.wrapper(remaining_seconds)(execute, "SELECT 1", None, False, {})
+                self.assertEqual(str(ctx.exception), message)
+                self.assertIs(ctx.exception.__cause__, cancelled)
+
+    @mock.patch.object(request_deadline.time, "monotonic", return_value=1000.0)
+    def test_other_database_errors_pass_through(self, _):
+        lost = OperationalError(2013, "Lost connection to MySQL server during query")
+        with self.assertRaises(OperationalError) as ctx:
+            self.wrapper(10)(mock.Mock(side_effect=lost), "SELECT 1", None, False, {})
+        self.assertIs(ctx.exception, lost)
 
     def test_hint_only_added_to_selects(self):
         for sql in ("SET SESSION x=1", "UPDATE t SET a=1", "WITH c AS (SELECT 1) SELECT * FROM c", "SELECTED"):
@@ -113,7 +135,24 @@ def query_view(request):
         return JsonResponse({"result": cursor.fetchone()[0]})
 
 
-urlpatterns = [path("query/", query_view)]
+def slow_view(request):
+    with connections["tark"].cursor() as cursor:
+        limit_ms = request.GET.get("query_limit_ms")
+        if limit_ms:
+            cursor.execute("SET SESSION max_execution_time=%s", [int(limit_ms)])
+        try:
+            cursor.execute(SLOW_SELECT)
+        finally:
+            if limit_ms:
+                cursor.execute("SET SESSION max_execution_time=%s", [settings.DB_QUERY_TIMEOUT_SECONDS * 1000])
+    return JsonResponse({})
+
+
+def page_view(request):
+    return JsonResponse({"api_status": ApiUtils.internal_get(request, "/slow/").status_code})
+
+
+urlpatterns = [path("query/", query_view), path("slow/", slow_view), path("page/", page_view)]
 
 
 # ./manage.py test tark.tests.test_request_deadline --settings=tark.settings.test
@@ -135,7 +174,8 @@ class RequestDeadlineMiddlewareTest(TestCase):
 
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response.content.decode(), request_deadline.DEADLINE_MESSAGE)
-        self.assertIn("Request deadline (120s) exceeded: /query/", logs.output[0])
+        self.assertEqual(logs.output, [
+            "ERROR:tark:Request took too long (request deadline passed before running a query): /query/"])
 
     @override_settings(REQUEST_DEADLINE_SECONDS=0)
     def test_zero_disables_the_deadline(self):
@@ -147,9 +187,43 @@ class RequestDeadlineMiddlewareTest(TestCase):
         # 0.3s left of the request budget: the hint makes MySQL stop the query.
         wrapper = DeadlineQueryWrapper(request_deadline.time.monotonic() + 0.3, 60)
         with connections["tark"].execute_wrapper(wrapper), connections["tark"].cursor() as cursor:
-            with self.assertRaises(OperationalError) as ctx:
+            with self.assertRaises(RequestDeadlineExceeded) as ctx:
                 cursor.execute(SLOW_SELECT)
-        self.assertEqual(ctx.exception.args[0], ER_QUERY_TIMEOUT)
+        self.assertEqual(str(ctx.exception), "MySQL stopped a query at the request deadline")
+        self.assertIsInstance(ctx.exception.__cause__, OperationalError)
+        self.assertEqual(ctx.exception.__cause__.args[0], ER_QUERY_TIMEOUT)
+
+    # The two cases below run a real slow SELECT that MySQL stops part-way.
+
+    @override_settings(REQUEST_DEADLINE_SECONDS=1)
+    def test_query_running_at_the_deadline_returns_503(self):
+        with self.assertLogs("tark", level="ERROR") as logs:
+            response = self.client.get("/slow/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.content.decode(), request_deadline.DEADLINE_MESSAGE)
+        self.assertEqual(logs.output, [
+            "ERROR:tark:Request took too long (MySQL stopped a query at the request deadline): /slow/"])
+
+    @override_settings(REQUEST_DEADLINE_SECONDS=120)
+    def test_query_over_the_per_query_limit_returns_503(self):
+        with self.assertLogs("tark", level="ERROR") as logs:
+            response = self.client.get("/slow/", {"query_limit_ms": 200})
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(logs.output, [
+            "ERROR:tark:Request took too long (MySQL stopped a query at the per-query limit): /slow/"])
+
+    @override_settings(REQUEST_DEADLINE_SECONDS=1)
+    def test_internal_api_call_stopped_at_the_deadline_returns_503(self):
+        # A web page calling the API in-process: the inner view's query is
+        # stopped and the page sees a 503, not a 500.
+        with self.assertLogs("tark", level="ERROR") as logs:
+            response = self.client.get("/page/")
+
+        self.assertEqual(response.json(), {"api_status": 503})
+        self.assertEqual(logs.output, [
+            "ERROR:tark:Internal API call took too long (MySQL stopped a query at the request deadline): /slow/"])
 
 
 @override_settings(ROOT_URLCONF=__name__, REQUEST_DEADLINE_SECONDS=120)

@@ -123,9 +123,9 @@ class ApiUtils(object):
             response = match.func(WSGIRequest(environ), *match.args, **match.kwargs)
             if callable(getattr(response, "render", None)):
                 response.render()
-        except RequestDeadlineExceeded:
-            # The outer request's time budget ran out (see tark/request_deadline.py).
-            logger.error("Internal API call stopped at the request deadline: %s", url)
+        except RequestDeadlineExceeded as error:
+            # The outer request ran out of time (see tark/request_deadline.py).
+            logger.error("Internal API call took too long (%s): %s", error, url)
             return InternalApiResponse(503)
         except Exception:
             logger.exception("Internal API call failed: %s", url)

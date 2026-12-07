@@ -58,6 +58,17 @@ class TranscriptSearchQueryCountTest(APITestCase):
             results = self.search("ENST00000000001")
         self.assertEqual(len(results), 1)
 
+    def test_refseq_cds_hgvs_search_query_count(self):
+        # This search builds a new queryset from the RefSeq transcript's
+        # location, so eager loading must still apply to it. All 12 synthetic
+        # transcripts overlap c.100. 11 queries: the RefSeq transcript, its
+        # assembly and translation, then the same 8 as a symbol search.
+        with self.assertNumQueries(11):
+            results = self.search("NM_000001.1:c.100C>T")
+        self.assertEqual(len(results), 12)
+        self.assertEqual([t["stable_id"] for t in results], sorted(t["stable_id"] for t in results))
+        self.assertEqual(len(results[0]["genes"]), 1)
+
     def test_search_without_expand_loads_no_relations(self):
         # The search, MANE release sources and one MANE query per direction.
         with self.assertNumQueries(4):
