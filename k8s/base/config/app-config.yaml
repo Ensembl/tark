@@ -9,6 +9,8 @@ data:
   PYTHONPATH: /code/tark
   # Longest a single database SELECT may run before MySQL cancels it (0 = no limit)
   DB_QUERY_TIMEOUT_SECONDS: "60"
+  # Time budget for all of one request's database queries (0 = no limit)
+  REQUEST_DEADLINE_SECONDS: "120"
   # these guys allow the app to connect to the internet
   # https://www.ebi.ac.uk/seqdb/confluence/display/EXT/Web+Production+Kubernetes+Service
   HTTP_PROXY: http://hh-wwwcache.ebi.ac.uk:3128

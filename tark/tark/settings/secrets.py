@@ -45,6 +45,9 @@ def non_negative_int_env(name, default):
 # (max_execution_time). 0 disables the limit.
 DB_QUERY_TIMEOUT_SECONDS = non_negative_int_env('DB_QUERY_TIMEOUT_SECONDS', '60')
 
+# Time budget for all of one request's database queries. 0 disables it.
+REQUEST_DEADLINE_SECONDS = non_negative_int_env('REQUEST_DEADLINE_SECONDS', '120')
+
 debug_value = os.getenv('DEBUG', "0")
 DEBUG = True if debug_value == "1" else False
 ALLOWED_HOSTS = os.getenv('DJANGO_ALLOWED_HOSTS', "").split(" ")

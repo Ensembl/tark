@@ -21,6 +21,7 @@ from django.urls import path
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from tark.request_deadline import RequestDeadlineExceeded
 from tark_web.utils.apiutils import ApiUtils
 
 
@@ -45,11 +46,16 @@ def broken_view(request):
     raise RuntimeError("boom")
 
 
+def deadline_view(request):
+    raise RequestDeadlineExceeded("Request deadline passed before running a query")
+
+
 urlpatterns = [
     path("api/echo/", EchoApiView.as_view()),
     path("api/echo/<str:item>/", EchoApiView.as_view()),
     path("plain/", plain_view),
     path("broken/", broken_view),
+    path("slow/", deadline_view),
 ]
 
 
@@ -100,6 +106,13 @@ class InternalGetTest(SimpleTestCase):
         self.assertEqual(response.status_code, 500)
         self.assertIn("Internal API call failed: /broken/", logs.output[0])
         self.assertIn("RuntimeError: boom", logs.output[0])
+
+    def test_request_deadline_is_returned_as_503_with_one_line_log(self):
+        with self.assertLogs("tark", level="ERROR") as logs:
+            response = ApiUtils.internal_get(self.request, "/slow/")
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(logs.output, ["ERROR:tark:Internal API call stopped at the request deadline: /slow/"])
 
     def test_works_with_drf_request_as_outer_request(self):
         from rest_framework.request import Request

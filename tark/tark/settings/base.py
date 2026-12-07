@@ -58,6 +58,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     # Keep first so request timing includes every other middleware.
     'monitoring.middleware.PrometheusMiddleware',
+    # Stops a request's database queries once REQUEST_DEADLINE_SECONDS is used up.
+    'tark.request_deadline.RequestDeadlineMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -101,6 +103,9 @@ DATABASE_ROUTERS = ['tark.routers.TarkRouter']
 # https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_max_execution_time
 DB_QUERY_TIMEOUT_SECONDS = secrets.DB_QUERY_TIMEOUT_SECONDS
 DB_QUERY_TIMEOUT_SQL = "SESSION max_execution_time={}".format(DB_QUERY_TIMEOUT_SECONDS * 1000)
+
+# Budget for all of one request's queries; see tark/request_deadline.py. 0 disables it.
+REQUEST_DEADLINE_SECONDS = secrets.REQUEST_DEADLINE_SECONDS
 
 DATABASES = {
     'default': {

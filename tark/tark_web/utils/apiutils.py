@@ -23,6 +23,8 @@ from urllib.parse import urlsplit
 from django.core.handlers.wsgi import WSGIRequest
 from django.urls import Resolver404, resolve
 
+from tark.request_deadline import RequestDeadlineExceeded
+
 logger = logging.getLogger("tark")
 
 # Headers copied from the outer request so the inner one has the same host and
@@ -80,8 +82,9 @@ class ApiUtils(object):
 
         `url` may be a path ("/api/transcript/?stable_id=...") or a full URL;
         any scheme and host are ignored. Middleware does not run for the inner
-        call. Failures are returned as a 404 or 500 status, as over HTTP,
-        rather than raised.
+        call, but the outer request's deadline still applies to its queries.
+        Failures are returned as a 404, 500 or (deadline) 503 status, as over
+        HTTP, rather than raised.
         """
         parts = urlsplit(url)
         path = parts.path or "/"
@@ -120,6 +123,10 @@ class ApiUtils(object):
             response = match.func(WSGIRequest(environ), *match.args, **match.kwargs)
             if callable(getattr(response, "render", None)):
                 response.render()
+        except RequestDeadlineExceeded:
+            # The outer request's time budget ran out (see tark/request_deadline.py).
+            logger.error("Internal API call stopped at the request deadline: %s", url)
+            return InternalApiResponse(503)
         except Exception:
             logger.exception("Internal API call failed: %s", url)
             return InternalApiResponse(500)

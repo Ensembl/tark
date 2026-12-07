@@ -20,6 +20,8 @@ from unittest import mock
 import requests
 from rest_framework.test import APITestCase
 
+from tark_web import views
+
 
 def no_http(*args, **kwargs):
     raise AssertionError("Web views must call Tark's API in-process, not over HTTP")
@@ -51,6 +53,19 @@ class WebViewsInProcessApiTest(APITestCase):
         self.assertIsNone(response.context["search_error"])
         stable_ids = [result["stable_id"] for result in response.context["search_result"]]
         self.assertEqual(stable_ids, ["ENST00000293217"])
+
+    def test_search_link_past_request_deadline_shows_search_error(self, mock_lrg, mock_send):
+        # The request starts at t=0 and every query after that sees t=1000s.
+        clock = iter([0.0])
+        with mock.patch("tark.request_deadline.time.monotonic", side_effect=lambda: next(clock, 1000.0)), \
+                self.assertLogs("tark", level="ERROR") as logs:
+            response = self.client.get("/web/search_link/ENST00000380152")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["search_error"], views.SEARCH_ERROR_MESSAGE)
+        self.assertEqual(response.context["search_result"], [])
+        self.assertIn("request deadline", logs.output[0])
+        self.assertIn("status=503", logs.output[1])
 
     def test_search_home(self, mock_lrg, mock_send):
         response = self.client.get("/web/search/", {"identifier": "ENST00000380152"})

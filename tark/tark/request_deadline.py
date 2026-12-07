@@ -1,0 +1,104 @@
+"""
+.. See the NOTICE file distributed with this work for additional information
+   regarding copyright ownership.
+
+   Licensed under the Apache License, Version 2.0 (the "License");
+   you may not use this file except in compliance with the License.
+   You may obtain a copy of the License at
+
+       http://www.apache.org/licenses/LICENSE-2.0
+
+   Unless required by applicable law or agreed to in writing, software
+   distributed under the License is distributed on an "AS IS" BASIS,
+   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+   See the License for the specific language governing permissions and
+   limitations under the License.
+
+A time budget for each request's database work.
+
+With threaded gunicorn workers, gunicorn's --timeout no longer stops a slow
+request, so without this a request could keep running its queries (and hold a
+request slot) long after the ingress has given up on it. Every request gets
+REQUEST_DEADLINE_SECONDS to finish its queries:
+
+* before each query, if the budget is spent, RequestDeadlineExceeded is raised
+  instead of running it;
+* in the last DB_QUERY_TIMEOUT_SECONDS of the budget, each SELECT carries a
+  MAX_EXECUTION_TIME hint for the time left, so MySQL cancels it at the
+  deadline rather than up to a whole per-query limit later.
+
+Work that runs no queries (pure Python) is not interrupted.
+"""
+
+import logging
+import re
+import time
+from contextlib import ExitStack
+
+from django.conf import settings
+from django.db import connections
+from django.http import HttpResponse
+
+logger = logging.getLogger("tark")
+
+DEADLINE_MESSAGE = "The request took too long to complete. Please try again later."
+
+# Optimizer hints are only allowed straight after the statement's first keyword.
+LEADING_SELECT = re.compile(r"^\s*SELECT\b", re.IGNORECASE)
+
+
+class RequestDeadlineExceeded(Exception):
+    """The request used up its REQUEST_DEADLINE_SECONDS budget."""
+
+
+class DeadlineQueryWrapper(object):
+    """
+    A Django execute wrapper enforcing one request's deadline.
+    https://docs.djangoproject.com/en/stable/topics/db/instrumentation/
+    """
+
+    def __init__(self, deadline, query_timeout_seconds):
+        self.deadline = deadline  # time.monotonic() value
+        self.query_timeout_ms = query_timeout_seconds * 1000
+
+    def __call__(self, execute, sql, params, many, context):
+        remaining_ms = int((self.deadline - time.monotonic()) * 1000)
+        if remaining_ms <= 0:
+            raise RequestDeadlineExceeded("Request deadline passed before running a query")
+
+        # Only tighten MySQL's per-query limit when the deadline is the nearer
+        # of the two; otherwise the session's max_execution_time applies.
+        if self.query_timeout_ms == 0 or remaining_ms < self.query_timeout_ms:
+            sql = add_max_execution_time_hint(sql, remaining_ms)
+        return execute(sql, params, many, context)
+
+
+def add_max_execution_time_hint(sql, milliseconds):
+    """Add a MAX_EXECUTION_TIME hint to a SELECT; leave other statements alone."""
+    if not isinstance(sql, str) or not LEADING_SELECT.match(sql):
+        return sql
+    return LEADING_SELECT.sub("SELECT /*+ MAX_EXECUTION_TIME({}) */".format(milliseconds), sql, count=1)
+
+
+class RequestDeadlineMiddleware(object):
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        seconds = settings.REQUEST_DEADLINE_SECONDS
+        if not seconds:
+            return self.get_response(request)
+
+        wrapper = DeadlineQueryWrapper(time.monotonic() + seconds, settings.DB_QUERY_TIMEOUT_SECONDS)
+        with ExitStack() as stack:
+            # Connections are per thread, so this only affects this request.
+            for alias in connections:
+                stack.enter_context(connections[alias].execute_wrapper(wrapper))
+            return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        if isinstance(exception, RequestDeadlineExceeded):
+            logger.error("Request deadline (%ss) exceeded: %s", settings.REQUEST_DEADLINE_SECONDS, request.path)
+            return HttpResponse(DEADLINE_MESSAGE, status=503, content_type="text/plain")
+        return None
