@@ -346,6 +346,7 @@
                     $("#loadingSpinner_qs1_qs2").hide();
                 },
                 error: function (xhr, textStatus, thrownError) {
+                    alert((xhr.responseJSON && xhr.responseJSON.error) || "The alignment could not be submitted. Please try again later.");
                 }
             });
         }

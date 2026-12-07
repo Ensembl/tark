@@ -22,6 +22,7 @@ from Bio import SeqIO
 import subprocess
 import os
 import re
+import logging
 import platform
 import time
 from tark_web.utils.apiutils import ApiUtils
@@ -42,38 +43,72 @@ except ImportError:
 
 # allow unicode(str) to be used in python 3
 try:
-    unicode('')
+    unicode("")
 except NameError:
     unicode = str
 
 # Base URL for service
-baseUrl = u'https://www.ebi.ac.uk/Tools/services/rest/emboss_needle'
-version = u'2019-01-29 14:22'
+baseUrl = "https://www.ebi.ac.uk/Tools/services/rest/emboss_needle"
+version = "2019-01-29 14:22"
 # Set interval for checking status
 pollFreq = 3
+# Longest one call to the EBI alignment service may wait for a reply. Without
+# it a stalled service holds the request thread forever: gunicorn's --timeout
+# does not stop a request on a threaded (gthread) worker.
+ALIGNMENT_SERVICE_TIMEOUT_SECONDS = 60
+
+logger = logging.getLogger("tark")
 
 
 class TarkSeqUtils(object):
 
     @classmethod
-    def fetch_fasta_sequence(cls, request, feature_type, stable_id, stable_id_version,
-                             release_short_name=None, assembly_name=None, source_name=None, output_format="fasta"):
+    def fetch_fasta_sequence(
+        cls,
+        request,
+        feature_type,
+        stable_id,
+        stable_id_version,
+        release_short_name=None,
+        assembly_name=None,
+        source_name=None,
+        output_format="fasta",
+    ):
 
         if source_name is not None:
             source_name = source_name.lower()
 
         query_url = ""
-        if release_short_name is not None and assembly_name is not None and source_name is not None:
-            query_url = "/api/" + feature_type.lower() + "/?stable_id=" + stable_id + \
-                        "&stable_id_version=" + stable_id_version + \
-                        "&release_short_name=" + release_short_name + \
-                        "&assembly_name=" + assembly_name + \
-                        "&source_name=" + source_name + \
-                        "&expand=sequence"
+        if (
+            release_short_name is not None
+            and assembly_name is not None
+            and source_name is not None
+        ):
+            query_url = (
+                "/api/"
+                + feature_type.lower()
+                + "/?stable_id="
+                + stable_id
+                + "&stable_id_version="
+                + stable_id_version
+                + "&release_short_name="
+                + release_short_name
+                + "&assembly_name="
+                + assembly_name
+                + "&source_name="
+                + source_name
+                + "&expand=sequence"
+            )
         else:
-            query_url = "/api/" + feature_type.lower() + "/?stable_id=" + stable_id + \
-                        "&stable_id_version=" + stable_id_version + \
-                        "&expand=sequence"
+            query_url = (
+                "/api/"
+                + feature_type.lower()
+                + "/?stable_id="
+                + stable_id
+                + "&stable_id_version="
+                + stable_id_version
+                + "&expand=sequence"
+            )
 
         sequence = None
         response = ApiUtils.internal_get(request, query_url)
@@ -84,7 +119,7 @@ class TarkSeqUtils(object):
                 sequence = sequence_result["sequence"]["sequence"]
 
             if sequence and "fasta" in output_format:
-                id_a = stable_id + '.' + stable_id_version
+                id_a = stable_id + "." + stable_id_version
                 formatted_seq = cls.format_fasta(sequence, id_=id_a)
                 return formatted_seq
             elif sequence and "raw" in output_format:
@@ -93,24 +128,53 @@ class TarkSeqUtils(object):
         return sequence
 
     @classmethod
-    def fetch_cds_sequence(cls, request, feature_type, stable_id, stable_id_version,
-                           release_short_name=None, assembly_name=None, source_name=None,
-                           seq_type="cds", output_format="raw"):
+    def fetch_cds_sequence(
+        cls,
+        request,
+        feature_type,
+        stable_id,
+        stable_id_version,
+        release_short_name=None,
+        assembly_name=None,
+        source_name=None,
+        seq_type="cds",
+        output_format="raw",
+    ):
 
         if source_name is not None:
             source_name = source_name.lower()
 
         query_url = ""
-        if release_short_name is not None and assembly_name is not None and source_name is not None:
-            query_url = "/api/" + feature_type.lower() + "/?stable_id=" + stable_id + \
-                        "&stable_id_version=" + stable_id_version + \
-                        "&release_short_name=" + release_short_name + \
-                        "&assembly_name=" + assembly_name + \
-                        "&source_name=" + source_name + "&expand_all=true"
+        if (
+            release_short_name is not None
+            and assembly_name is not None
+            and source_name is not None
+        ):
+            query_url = (
+                "/api/"
+                + feature_type.lower()
+                + "/?stable_id="
+                + stable_id
+                + "&stable_id_version="
+                + stable_id_version
+                + "&release_short_name="
+                + release_short_name
+                + "&assembly_name="
+                + assembly_name
+                + "&source_name="
+                + source_name
+                + "&expand_all=true"
+            )
         else:
-            query_url = "/api/" + feature_type.lower() + "/?stable_id=" + stable_id + \
-                        "&stable_id_version=" + stable_id_version + \
-                        "&expand_all=true"
+            query_url = (
+                "/api/"
+                + feature_type.lower()
+                + "/?stable_id="
+                + stable_id
+                + "&stable_id_version="
+                + stable_id_version
+                + "&expand_all=true"
+            )
 
         sequence = None
         response = ApiUtils.internal_get(request, query_url)
@@ -118,13 +182,17 @@ class TarkSeqUtils(object):
             response_result = response.json()
             if "results" in response_result and len(response_result["results"]) > 0:
                 transcript_result = response_result["results"][0]
-                if "translations" in transcript_result and len(transcript_result["translations"]) > 0:
+                if (
+                    "translations" in transcript_result
+                    and len(transcript_result["translations"]) > 0
+                ):
                     translation = transcript_result["translations"][0]
 
                     if "translation_id" in translation:
                         tl_translation_id = translation["translation_id"]
-                        tl_query_set = Translation.objects.filter(translation_id=tl_translation_id).select_related(
-                            'sequence')
+                        tl_query_set = Translation.objects.filter(
+                            translation_id=tl_translation_id
+                        ).select_related("sequence")
                         if tl_query_set is not None and len(tl_query_set) == 1:
                             tl_obj = tl_query_set[0]
                             translation["sequence"] = tl_obj.sequence.sequence
@@ -137,12 +205,24 @@ class TarkSeqUtils(object):
                                 for exon in all_exons:
                                     if "exon_id" in exon:
                                         current_exon_query_set = Exon.objects.filter(
-                                            exon_id=exon["exon_id"]).select_related('sequence')  # @IgnorePep8
+                                            exon_id=exon["exon_id"]
+                                        ).select_related(
+                                            "sequence"
+                                        )  # @IgnorePep8
 
-                                        if current_exon_query_set is not None and len(current_exon_query_set) == 1:
-                                            current_exon_with_sequence = current_exon_query_set[0]
-                                            exon["sequence"] = current_exon_with_sequence.sequence.sequence
-                                            exon["seq_checksum"] = current_exon_with_sequence.sequence.seq_checksum
+                                        if (
+                                            current_exon_query_set is not None
+                                            and len(current_exon_query_set) == 1
+                                        ):
+                                            current_exon_with_sequence = (
+                                                current_exon_query_set[0]
+                                            )
+                                            exon["sequence"] = (
+                                                current_exon_with_sequence.sequence.sequence
+                                            )
+                                            exon["seq_checksum"] = (
+                                                current_exon_with_sequence.sequence.seq_checksum
+                                            )
                                             new_exons.append(exon)
 
                                 if len(new_exons) > 0:
@@ -153,18 +233,18 @@ class TarkSeqUtils(object):
                             if cds_info:
                                 if seq_type == "cds":
                                     if "cds_seq" in cds_info:
-                                        sequence = cds_info['cds_seq']
+                                        sequence = cds_info["cds_seq"]
                                 elif seq_type == "five_prime":
                                     if "five_prime_utr_seq" in cds_info:
-                                        sequence = cds_info['five_prime_utr_seq']
+                                        sequence = cds_info["five_prime_utr_seq"]
                                 elif seq_type == "three_prime":
                                     if "three_prime_utr_seq" in cds_info:
-                                        sequence = cds_info['three_prime_utr_seq']
+                                        sequence = cds_info["three_prime_utr_seq"]
 
         if output_format == "raw":
             return sequence
         elif output_format == "fasta":
-            id_version = stable_id + '.' + stable_id_version
+            id_version = stable_id + "." + stable_id_version
             formatted_seq = cls.format_fasta(sequence, id_=id_version)
             return formatted_seq
 
@@ -174,56 +254,61 @@ class TarkSeqUtils(object):
     @classmethod
     def serviceRun(cls, requestData):
         # Errors are indicated by HTTP status codes.
+        # Returns None when the service fails or does not answer in time.
+        jobId = None
+        requestUrl = baseUrl + "/run/"
         try:
-            requestUrl = baseUrl + u'/run/'
             # Set the HTTP User-agent.
             user_agent = cls.getUserAgent()
-            http_headers = {u'User-Agent': user_agent}
+            http_headers = {"User-Agent": user_agent}
             req = Request(requestUrl, None, http_headers)
             # Make the submission (HTTP POST).
-            reqH = urlopen(req, requestData)
-            jobId = unicode(reqH.read(), u'utf-8')
+            reqH = urlopen(req, requestData, timeout=ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
+            jobId = unicode(reqH.read(), "utf-8")
             reqH.close()
-        except HTTPError as ex:
-            print(ex)
+        # HTTPError, URLError and socket timeouts are all OSErrors.
+        except OSError as ex:
+            logger.error("Alignment service call failed: %s %s", requestUrl, ex)
 
         return jobId
 
     @classmethod
     def serviceRunClustal(cls, requestData):
 
-        baseUrlClustal = u'https://www.ebi.ac.uk/Tools/services/rest/clustalo'
+        baseUrlClustal = "https://www.ebi.ac.uk/Tools/services/rest/clustalo"
 
-        requestUrl = baseUrlClustal + u'/run/'
+        requestUrl = baseUrlClustal + "/run/"
 
+        # Returns None when the service fails or does not answer in time.
+        jobId = None
         try:
             # Set the HTTP User-agent.
             user_agent = cls.getUserAgent()
-            http_headers = {u'User-Agent': user_agent}
+            http_headers = {"User-Agent": user_agent}
             req = Request(requestUrl, None, http_headers)
             # Make the submission (HTTP POST).
-            reqH = urlopen(req, requestData)
-            jobId = unicode(reqH.read(), u'utf-8')
+            reqH = urlopen(req, requestData, timeout=ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
+            jobId = unicode(reqH.read(), "utf-8")
             reqH.close()
-        except HTTPError as ex:
-            print(ex)
+        except OSError as ex:
+            logger.error("Alignment service call failed: %s %s", requestUrl, ex)
 
         return jobId
 
     # Get job status
     @classmethod
     def serviceGetStatus(cls, jobId):
-        requestUrl = baseUrl + u'/status/' + jobId
+        requestUrl = baseUrl + "/status/" + jobId
         status = cls.restRequest(requestUrl)
         return status
 
     # Client-side poll
     @classmethod
     def clientPoll(cls, jobId):
-        result = u'PENDING'
-        while result == u'RUNNING' or result == u'PENDING':
+        result = "PENDING"
+        while result == "RUNNING" or result == "PENDING":
             result = cls.serviceGetStatus(jobId)
-            if result == u'RUNNING' or result == u'PENDING':
+            if result == "RUNNING" or result == "PENDING":
                 time.sleep(pollFreq)
 
         return result
@@ -231,29 +316,35 @@ class TarkSeqUtils(object):
     # Wrapper for a REST (HTTP GET) request
     @classmethod
     def restRequest(cls, url):
+        # Returns None when the service fails or does not answer in time.
+        result = None
         try:
             # Set the User-agent.
             user_agent = cls.getUserAgent()
-            http_headers = {u'User-Agent': user_agent}
+            http_headers = {"User-Agent": user_agent}
             req = Request(url, None, http_headers)
             # Make the request (HTTP GET).
-            reqH = urlopen(req)
+            reqH = urlopen(req, timeout=ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
             resp = reqH.read()
             contenttype = reqH.info()
 
-            if (len(resp) > 0 and contenttype != u"image/png;charset=UTF-8"
-                    and contenttype != u"image/jpeg;charset=UTF-8" and contenttype != u"application/gzip;charset=UTF-8"):
+            if (
+                len(resp) > 0
+                and contenttype != "image/png;charset=UTF-8"
+                and contenttype != "image/jpeg;charset=UTF-8"
+                and contenttype != "application/gzip;charset=UTF-8"
+            ):
                 try:
-                    result = unicode(resp, u'utf-8')
+                    result = unicode(resp, "utf-8")
                 except UnicodeDecodeError:
                     result = resp
             else:
                 result = resp
             reqH.close()
-        # Errors are indicated by HTTP status codes.
-        except HTTPError as ex:
-            print(ex)
-            quit()
+        # HTTPError, URLError and socket timeouts are all OSErrors. (This used to
+        # call quit(), which raises SystemExit inside the request thread.)
+        except OSError as ex:
+            logger.error("Alignment service call failed: %s %s", url, ex)
 
         return result
 
@@ -261,7 +352,7 @@ class TarkSeqUtils(object):
     @classmethod
     def getUserAgent(cls):
         # Agent string for urllib2 library.
-        urllib_agent = u'Python-urllib/%s' % urllib_version
+        urllib_agent = "Python-urllib/%s" % urllib_version
         clientRevision = version
         # Prepend client specific agent string.
         try:
@@ -269,16 +360,19 @@ class TarkSeqUtils(object):
             pythonsys = platform.system()
         except ValueError:
             pythonversion, pythonsys = "Unknown", "Unknown"
-        user_agent = u'EBI-Sample-Client/%s (%s; Python %s; %s) %s' % (
-            clientRevision, os.path.basename(__file__),
-            pythonversion, pythonsys, urllib_agent)
+        user_agent = "EBI-Sample-Client/%s (%s; Python %s; %s) %s" % (
+            clientRevision,
+            os.path.basename(__file__),
+            pythonversion,
+            pythonsys,
+            urllib_agent,
+        )
 
         return user_agent
 
     @classmethod
     def format_fasta(cls, sequence, id_="ID_", name_="", description_=""):
-        record = SeqRecord(Seq(sequence),
-                           id=id_, name=name_, description=description_)
+        record = SeqRecord(Seq(sequence), id=id_, name=name_, description=description_)
 
         sequences = [record]
         fh = StringIO()
@@ -288,8 +382,10 @@ class TarkSeqUtils(object):
     @classmethod
     def align_sequences(cls, query_fasta, target_fasta):
         if os.path.isfile(query_fasta) and os.path.isfile(target_fasta):
-            p = subprocess.Popen(["exonerate", query_fasta, target_fasta], stdout=subprocess.PIPE)
-            (output, err) = p.communicate()  # @UnusedVariable
+            p = subprocess.Popen(
+                ["exonerate", query_fasta, target_fasta], stdout=subprocess.PIPE
+            )
+            output, err = p.communicate()  # @UnusedVariable
             return output
 
     @classmethod

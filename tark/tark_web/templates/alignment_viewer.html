@@ -29,6 +29,8 @@
                             }
                         }, error: function (xhr, ajaxOptions, thrownError) {
                             clearInterval(refreshId);
+                            $("#loadingSpinner").hide();
+                            $("#sequenceDisplay").text((xhr.responseJSON && xhr.responseJSON.error) || "Could not get the alignment status. Please try again later.");
                         }
                     });
 

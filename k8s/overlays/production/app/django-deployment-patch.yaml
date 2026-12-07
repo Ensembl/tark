@@ -13,9 +13,9 @@ spec:
         - name: django-container
           resources:
            limits:
-             memory: 8000Mi
+             memory: 3000Mi
            requests:
-             memory: 6000Mi
+             memory: 2500Mi
           envFrom:
           - configMapRef:
               name: app-config-production
