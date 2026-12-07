@@ -33,7 +33,6 @@ Work that runs no queries (pure Python) is not interrupted.
 import logging
 import re
 import time
-from contextlib import ExitStack
 
 from django.conf import settings
 from django.db import connections
@@ -80,6 +79,14 @@ def add_max_execution_time_hint(sql, milliseconds):
     return LEADING_SELECT.sub("SELECT /*+ MAX_EXECUTION_TIME({}) */".format(milliseconds), sql, count=1)
 
 
+def remove_by_identity(items, item):
+    """Remove `item` itself from the list (not just an equal object), if present."""
+    for index in range(len(items) - 1, -1, -1):
+        if items[index] is item:
+            del items[index]
+            return
+
+
 class RequestDeadlineMiddleware(object):
 
     def __init__(self, get_response):
@@ -91,11 +98,19 @@ class RequestDeadlineMiddleware(object):
             return self.get_response(request)
 
         wrapper = DeadlineQueryWrapper(time.monotonic() + seconds, settings.DB_QUERY_TIMEOUT_SECONDS)
-        with ExitStack() as stack:
-            # Connections are per thread, so this only affects this request.
-            for alias in connections:
-                stack.enter_context(connections[alias].execute_wrapper(wrapper))
+        # Connections are per thread, so this only affects this request.
+        # Not connection.execute_wrapper(): that pops the *last* wrapper on
+        # exit, and the monitoring app appends its own wrapper mid-request
+        # (from connection_created), so ours would be left behind and fail
+        # every later query on this thread once its deadline passed.
+        wrapped = [connections[alias] for alias in connections]
+        for connection in wrapped:
+            connection.execute_wrappers.append(wrapper)
+        try:
             return self.get_response(request)
+        finally:
+            for connection in wrapped:
+                remove_by_identity(connection.execute_wrappers, wrapper)
 
     def process_exception(self, request, exception):
         if isinstance(exception, RequestDeadlineExceeded):

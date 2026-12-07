@@ -19,7 +19,7 @@ from unittest import mock
 
 from django.db import OperationalError, connections
 from django.http import JsonResponse
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.urls import path
 
 from tark import request_deadline
@@ -66,6 +66,46 @@ class DeadlineQueryWrapperTest(SimpleTestCase):
             self.assertEqual(add_max_execution_time_hint(sql, 500), sql)
 
 
+class RequestDeadlineMiddlewareCleanupTest(SimpleTestCase):
+    """
+    The deadline wrapper must be removed when the request ends, even when
+    another wrapper was added during the request. The monitoring app adds its
+    query-timing wrapper from connection_created, which fires mid-request
+    because connections are opened on the first query. Django's
+    execute_wrapper() context manager pops the *last* wrapper, which removed
+    the timing wrapper and left a stale deadline wrapper behind; once it
+    expired, every later query on that thread failed straight away.
+    """
+
+    def test_deadline_wrapper_removed_when_another_is_added_mid_request(self):
+        def added_mid_request(execute, sql, params, many, context):
+            return execute(sql, params, many, context)
+
+        def view(request):
+            for alias in connections:
+                connections[alias].execute_wrappers.append(added_mid_request)
+            return JsonResponse({})
+
+        before = {alias: list(connections[alias].execute_wrappers) for alias in connections}
+        try:
+            request_deadline.RequestDeadlineMiddleware(view)(RequestFactory().get("/"))
+            for alias in connections:
+                self.assertEqual(connections[alias].execute_wrappers, before[alias] + [added_mid_request], alias)
+        finally:
+            for alias in connections:
+                connections[alias].execute_wrappers[:] = before[alias]
+
+    def test_no_wrapper_left_behind_when_the_view_raises(self):
+        def view(request):
+            raise RuntimeError("boom")
+
+        before = {alias: list(connections[alias].execute_wrappers) for alias in connections}
+        with self.assertRaises(RuntimeError):
+            request_deadline.RequestDeadlineMiddleware(view)(RequestFactory().get("/"))
+        for alias in connections:
+            self.assertEqual(connections[alias].execute_wrappers, before[alias], alias)
+
+
 # A deliberately slow page used to test the middleware.
 def query_view(request):
     with connections["tark"].cursor() as cursor:
@@ -110,3 +150,37 @@ class RequestDeadlineMiddlewareTest(TestCase):
             with self.assertRaises(OperationalError) as ctx:
                 cursor.execute(SLOW_SELECT)
         self.assertEqual(ctx.exception.args[0], ER_QUERY_TIMEOUT)
+
+
+@override_settings(ROOT_URLCONF=__name__, REQUEST_DEADLINE_SECONDS=120)
+class RequestDeadlineAcrossRequestsTest(TransactionTestCase):
+    """
+    The real-world failure: Django opens a new connection in every request
+    (CONN_MAX_AGE=0), the monitoring app adds its wrapper when it does, and a
+    stale deadline wrapper from an earlier request then failed every query
+    once that earlier request's deadline had passed.
+    """
+    databases = {"default", "tark"}
+
+    def test_later_request_is_not_cut_off_by_an_earlier_deadline(self):
+        # Start like a fresh worker thread: no wrappers yet, so the monitoring
+        # app adds its wrapper when the first query opens the connection.
+        saved = {alias: list(connections[alias].execute_wrappers) for alias in connections}
+        for alias in connections:
+            connections[alias].execute_wrappers.clear()
+
+        clock = {"now": 0.0}
+        try:
+            with mock.patch.object(request_deadline.time, "monotonic", side_effect=lambda: clock["now"]):
+                for start in (0.0, 200.0):  # the second request starts after the first one's deadline
+                    for alias in connections:
+                        connections[alias].close()  # so the query below opens it mid-request
+                    clock["now"] = start
+                    response = self.client.get("/query/")
+                    self.assertEqual(response.status_code, 200, "request starting at t=%s" % start)
+            for alias in connections:
+                self.assertFalse(any(isinstance(w, DeadlineQueryWrapper)
+                                     for w in connections[alias].execute_wrappers), alias)
+        finally:
+            for alias in connections:
+                connections[alias].execute_wrappers[:] = saved[alias]
