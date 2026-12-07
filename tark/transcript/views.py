@@ -217,17 +217,13 @@ class TranscriptDiff(generics.ListAPIView):
             if attach_exon_seq is True:
                 if "exons" in search_result:
                     all_exons = search_result["exons"]
+                    exon_sequences = Exon.fetch_sequences(
+                        exon_ids=[exon["exon_id"] for exon in all_exons if "exon_id" in exon])
                     new_exons = []
                     for exon in all_exons:
-                        if "exon_id" in exon:
-                            current_exon_query_set = Exon.objects.filter(exon_id=exon["exon_id"]).select_related(
-                                'sequence')  # @IgnorePep8
-
-                            if current_exon_query_set is not None and len(current_exon_query_set) == 1:
-                                current_exon_with_sequence = current_exon_query_set[0]
-                                exon["sequence"] = current_exon_with_sequence.sequence.sequence
-                                exon["seq_checksum"] = current_exon_with_sequence.sequence.seq_checksum
-                                new_exons.append(exon)
+                        if "exon_id" in exon and exon["exon_id"] in exon_sequences:
+                            exon["sequence"], exon["seq_checksum"] = exon_sequences[exon["exon_id"]]
+                            new_exons.append(exon)
 
                     if len(new_exons) > 0:
                         search_result["exons"] = new_exons

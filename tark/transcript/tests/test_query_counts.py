@@ -69,6 +69,24 @@ class TranscriptSearchQueryCountTest(APITestCase):
         for transcript in self.search(SYMBOL):
             self.assertEqual([gene["name"] for gene in transcript["genes"]], [SYMBOL])
 
+    def test_list_page_with_everything_expanded_query_count(self):
+        # A full page of 10 transcripts with 3 exons each. 11 queries: count,
+        # page, release sets, genes, gene names, translations, exon links,
+        # exon sequences, MANE release sources, and one MANE query per direction.
+        with self.assertNumQueries(11):
+            response = self.client.get("/api/transcript/?expand_all=true")
+        self.assertEqual(len(response.json()["results"]), 10)
+
+    def test_detail_cds_info_uses_exon_sequences(self):
+        # The exon sequences are only used to compute cds_info: the poly-A tail
+        # (from the last exon's sequence) is trimmed from the coding sequence.
+        with self.assertNumQueries(10):
+            response = self.client.get("/api/transcript/stable_id_with_version/"
+                                       "?stable_id_with_version=ENST00000000001.1&assembly_name=&expand_all=true")
+        transcript = response.json()["results"][0]
+        self.assertEqual(len(transcript["exons"]), 3)
+        self.assertEqual(transcript["cds_info"]["cds_seq"], "ATGGCCAAAGGGTTTCCCGGGAAACCCTAAT")
+
     def test_related_rows_are_complete(self):
         by_id = {t["stable_id"]: t for t in self.search(SYMBOL)}
         ensembl = by_id["ENST00000000001"]

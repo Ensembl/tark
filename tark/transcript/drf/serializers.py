@@ -89,23 +89,28 @@ class TranscriptGeneSerializer(serializers.ModelSerializer):
 
 class TranscriptListSerializer(serializers.ListSerializer):
     """
-    Looks up the MANE matches of every transcript in the list with a fixed
-    number of queries, rather than several queries per transcript.
+    Looks up the MANE matches (and, when exons and translations are expanded,
+    the exon sequences used for cds_info) of every transcript in the list with
+    a fixed number of queries, rather than several queries per transcript.
     """
 
     def to_representation(self, data):
         transcripts = list(data.all() if isinstance(data, models.manager.BaseManager) else data)
-        self.child.mane_by_transcript_id = Transcript.fetch_mane_for_transcript_ids(
-            [transcript.pk for transcript in transcripts])
+        transcript_ids = [transcript.pk for transcript in transcripts]
+        self.child.mane_by_transcript_id = Transcript.fetch_mane_for_transcript_ids(transcript_ids)
+        if 'exons' in self.child.fields and 'translations' in self.child.fields:
+            self.child.exon_sequences = Exon.fetch_sequences(transcript_ids=transcript_ids)
         try:
             return super().to_representation(transcripts)
         finally:
             self.child.mane_by_transcript_id = None
+            self.child.exon_sequences = None
 
 
 class TranscriptSerializer(SerializerMixin, serializers.ModelSerializer):
     # Set by TranscriptListSerializer while it serializes a list.
     mane_by_transcript_id = None
+    exon_sequences = None
 
     MANY2ONE_SERIALIZER = {Transcript.MANY2ONE_RELATED['SEQUENCE']: SequenceSerializer,
                            Transcript.MANY2ONE_RELATED['ASSEMBLY']: AssemblySerializer}
@@ -138,17 +143,15 @@ class TranscriptSerializer(SerializerMixin, serializers.ModelSerializer):
         if "translations" in transcript_dict:
             if "exons" in transcript_dict:
                 all_exons = transcript_dict["exons"]
+                exon_sequences = self.exon_sequences
+                if exon_sequences is None:
+                    exon_sequences = Exon.fetch_sequences(
+                        exon_ids=[exon["exon_id"] for exon in all_exons if "exon_id" in exon])
                 new_exons = []
                 for exon in all_exons:
-                    if "exon_id" in exon:
-                        current_exon_query_set = Exon.objects.filter(exon_id=exon["exon_id"]).select_related(
-                            'sequence')  # @IgnorePep8
-
-                        if current_exon_query_set is not None and len(current_exon_query_set) == 1:
-                            current_exon_with_sequence = current_exon_query_set[0]
-                            exon["sequence"] = current_exon_with_sequence.sequence.sequence
-                            exon["seq_checksum"] = current_exon_with_sequence.sequence.seq_checksum
-                            new_exons.append(exon)
+                    if "exon_id" in exon and exon["exon_id"] in exon_sequences:
+                        exon["sequence"], exon["seq_checksum"] = exon_sequences[exon["exon_id"]]
+                        new_exons.append(exon)
 
                 if len(new_exons) > 0:
                     transcript_dict["exons"] = new_exons
