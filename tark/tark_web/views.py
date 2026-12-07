@@ -164,12 +164,16 @@ def fetch_sequence(request, feature_type, stable_id, stable_id_version,
                                                            })
 
 
-def search_link(request, search_identifier):
-    search_form = SearchForm(request.POST)
+SEARCH_QUERY_URL = "/api/transcript/search/?expand=transcript_release_set,genes,translations&identifier_field="
 
-    query_url = "/api/transcript/search/?identifier_field=" + search_identifier + \
-                "&expand=transcript_release_set,genes,translations"
-    search_result = fetch_search_results(request, query_url, search_identifier)
+
+def render_search_results(request, search_form, search_identifier):
+    """
+    Run the search and render the results page. If the search fails (an
+    error, a query timeout or the request deadline), the page shows
+    SEARCH_ERROR_MESSAGE instead of results, so the user knows it failed.
+    """
+    search_result = fetch_search_results(request, SEARCH_QUERY_URL + search_identifier, search_identifier)
     search_error = None
     if search_result is None:
         search_result = []
@@ -181,59 +185,26 @@ def search_link(request, search_identifier):
                                                           'search_error': search_error})
 
 
+def search_link(request, search_identifier):
+    return render_search_results(request, SearchForm(request.POST), search_identifier)
+
+
 def search_home(request):
     """
     View function for search query page
     """
-    search_identifier = ""
-    query_url = "/api/transcript/search/?expand=transcript_release_set,genes,translations&identifier_field="
-        
-    # Render the HTML template index.html with data in the context variable
-    search_result = {}
     if request.method == 'GET' and "identifier" in request.GET:
+        # replace white space
+        search_identifier = request.GET['identifier'].replace(" ", "")
+        return render_search_results(request, SearchForm(request.GET), search_identifier)
 
-        search_identifier = request.GET['identifier']
-        
-        if search_identifier is not None:
-            # replace white space
-            search_identifier = search_identifier.replace(" ", "")
-            search_form = SearchForm(request.GET)
-            query_url = query_url + search_identifier
-            search_result = fetch_search_results(request, query_url, search_identifier)
-            if search_result is not None:
-                return render(
-                    request,
-                    'search_result.html',
-                    context={
-                        'form': search_form,
-                        'search_result': search_result,
-                        'search_identifier': search_identifier
-                    }
-                )
-
-        else:
-            search_form = SearchForm()
-    elif request.method == 'POST':
+    if request.method == 'POST':
         search_form = SearchForm(request.POST)
         if search_form.is_valid():
-
-            search_identifier = search_form.cleaned_data['search_identifier']
             # replace white space
-            search_identifier = search_identifier.replace(" ", "")
-            query_url = query_url + search_identifier
-            search_result = fetch_search_results(request, query_url, search_identifier)
-            if search_result is not None:
-                return render(
-                    request,
-                    'search_result.html',
-                    context={
-                        'form': search_form,
-                        'search_result': search_result,
-                        'search_identifier': search_identifier
-                    }
-                )
-        else:
-            logger.error(search_form.errors)
+            search_identifier = search_form.cleaned_data['search_identifier'].replace(" ", "")
+            return render_search_results(request, search_form, search_identifier)
+        logger.error(search_form.errors)
     else:
         search_form = SearchForm()
 

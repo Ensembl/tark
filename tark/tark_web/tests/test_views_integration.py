@@ -67,6 +67,41 @@ class WebViewsInProcessApiTest(APITestCase):
         self.assertIn("request deadline", logs.output[0])
         self.assertIn("status=503", logs.output[1])
 
+    def assert_search_error_page(self, response):
+        """The browser gets the results page with the error banner, not the bare search form."""
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "search_result.html")
+        self.assertEqual(response.context["search_error"], views.SEARCH_ERROR_MESSAGE)
+        html = response.content.decode()
+        self.assertIn('class="alert alert-danger"', html)
+        self.assertIn(views.SEARCH_ERROR_MESSAGE, html)
+
+    def past_deadline(self):
+        # The request starts at t=0 and every query after that sees t=1000s.
+        clock = iter([0.0])
+        return mock.patch("tark.request_deadline.time.monotonic", side_effect=lambda: next(clock, 1000.0))
+
+    def test_search_form_get_past_request_deadline_shows_search_error(self, mock_lrg, mock_send):
+        with self.past_deadline(), self.assertLogs("tark", level="ERROR"):
+            response = self.client.get("/web/search/", {"identifier": "ENST00000380152"})
+        self.assert_search_error_page(response)
+
+    def test_search_form_post_past_request_deadline_shows_search_error(self, mock_lrg, mock_send):
+        with self.past_deadline(), self.assertLogs("tark", level="ERROR"):
+            # Form-encoded like the browser's search box (APIClient defaults to JSON here).
+            response = self.client.post("/web/search/", {"search_identifier": "ENST00000380152"}, format="multipart")
+        self.assert_search_error_page(response)
+
+    def test_search_link_past_request_deadline_shows_banner(self, mock_lrg, mock_send):
+        with self.past_deadline(), self.assertLogs("tark", level="ERROR"):
+            response = self.client.get("/web/search_link/ENST00000380152")
+        self.assert_search_error_page(response)
+
+    def test_successful_search_has_no_error_banner(self, mock_lrg, mock_send):
+        response = self.client.get("/web/search/", {"identifier": "ENST00000380152"})
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn('class="alert alert-danger"', response.content.decode())
+
     def test_search_home(self, mock_lrg, mock_send):
         response = self.client.get("/web/search/", {"identifier": "ENST00000380152"})
 

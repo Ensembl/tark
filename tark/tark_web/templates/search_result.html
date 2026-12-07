@@ -381,7 +381,7 @@
                         "orderable": false,
                     }],
                     "language": {
-                        "emptyTable": "No results found for query <strong>{{search_identifier }}</strong>. Please try again with different identifier or without the version.",
+                        "emptyTable": "{% if search_error %}{{ search_error }}{% else %}No results found for query <strong>{{search_identifier }}</strong>. Please try again with different identifier or without the version.{% endif %}",
                         "search": "<strong>Filter results:</strong> "
                     }
                 });

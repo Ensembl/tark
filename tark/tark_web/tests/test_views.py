@@ -40,7 +40,8 @@ class SearchLinkTest(SimpleTestCase):
         self.assertIsNone(context["search_error"])
         request_arg, url_arg = mock_get.call_args.args
         self.assertIs(request_arg, self.request)
-        self.assertTrue(url_arg.startswith("/api/transcript/search/?identifier_field=ENSG00000140943"))
+        self.assertTrue(url_arg.startswith("/api/transcript/search/?"))
+        self.assertTrue(url_arg.endswith("&identifier_field=ENSG00000140943"))
 
     def test_error_status_renders_error_and_logs_status(self, mock_get, mock_render):
         mock_get.return_value = InternalApiResponse(500, b"<html>\n  <body>Server Error</body>\n</html>")
