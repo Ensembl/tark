@@ -17,7 +17,6 @@
 
 from __future__ import unicode_literals
 from rest_framework import generics
-from tark_drf.utils.decorators import setup_eager_loading, expand_all_related
 from transcript.models import Transcript
 from transcript.drf.serializers import TranscriptSerializer, \
     TranscriptDiffSerializer, TranscriptSearchSerializer, \
@@ -32,7 +31,11 @@ from tark_web.utils.apiutils import ApiUtils
 from translation.models import Translation
 from rest_framework.response import Response
 from tark.utils.request_utils import RequestUtils
-from exon.models import Exon
+from django.db.models import Prefetch
+from exon.models import Exon, ExonTranscript
+from gene.models import Gene
+from genenames.models import GeneNames
+from release.models import ReleaseSet
 
 import logging
 from tark.utils.exon_utils import ExonUtils
@@ -43,6 +46,50 @@ logger = logging.getLogger(__name__)
 
 class NotPaginatedSetPagination(PageNumberPagination):
     page_size = None
+
+
+def requested_expansions(query_params):
+    """
+    The related fields a request asks TranscriptSerializer to include, read
+    the same way as SerializerMixin.set_related_fields: ?expand=a,b or
+    ?expand_all=true.
+    """
+    if 'expand' in query_params:
+        return {entry.strip() for entry in query_params['expand'].split(',') if entry.strip()}
+    if query_params.get('expand_all') == 'true':
+        return set(TranscriptSerializer.MANY2ONE_SERIALIZER) | set(TranscriptSerializer.ONE2MANY_SERIALIZER)
+    return set()
+
+
+def eager_load_transcripts(queryset, query_params):
+    """
+    Load the related rows the serializer will read, in a fixed number of
+    queries however many transcripts are returned, and nothing it won't read.
+
+    The custom HGNCField descriptor on Gene.name is not batched by
+    django-auto-prefetch, so gene names are prefetched here, with the same
+    primary HGNC name filter the descriptor applies.
+    """
+    expand = requested_expansions(query_params)
+
+    queryset = queryset.select_related('assembly')
+    if 'sequence' in expand:
+        queryset = queryset.select_related('sequence')
+    if 'transcript_release_set' in expand:
+        queryset = queryset.prefetch_related(
+            Prefetch('transcript_release_set', queryset=ReleaseSet.objects.select_related('assembly', 'source')))
+    if 'genes' in expand:
+        queryset = queryset.prefetch_related(
+            Prefetch('genes', queryset=Gene.objects.select_related('assembly')),
+            Prefetch('genes__name', queryset=GeneNames.objects.filter(primary_id=1, source='HGNC')))
+    if 'translations' in expand:
+        queryset = queryset.prefetch_related(
+            Prefetch('translations', queryset=Translation.objects.select_related('assembly')))
+    if 'exons' in expand:
+        # The serializer reads exons through the exon_transcript rows (for exon_order).
+        queryset = queryset.prefetch_related(
+            Prefetch('exontranscript_set', queryset=ExonTranscript.objects.select_related('exon__assembly')))
+    return queryset
 
 
 class TranscriptManeList(generics.ListAPIView):
@@ -59,10 +106,8 @@ class TranscriptList(generics.ListAPIView):
     serializer_class = TranscriptSerializer
     filter_backends = (TranscriptFilterBackend,)
 
-    @setup_eager_loading(TranscriptSerializer)
     def get_queryset(self):
-        queryset = Transcript.objects.order_by('pk')
-        return queryset
+        return eager_load_transcripts(Transcript.objects.order_by('pk'), self.request.query_params)
 
 
 class TranscriptDatatableView(DataTableListApi):
@@ -81,10 +126,8 @@ class TranscriptDetail(generics.ListAPIView):
     serializer_class = TranscriptSerializer
     filter_backends = (TranscriptDetailFilterBackend,)
 
-    @setup_eager_loading(TranscriptSerializer)
     def get_queryset(self):
-        queryset = Transcript.objects.order_by('pk')
-        return queryset
+        return eager_load_transcripts(Transcript.objects.order_by('pk'), self.request.query_params)
 
 
 class TranscriptDiff(generics.ListAPIView):
@@ -209,10 +252,8 @@ class TranscriptSearch(generics.ListAPIView):
     filter_backends = (TranscriptSearchFilterBackend,)
     pagination_class = NotPaginatedSetPagination
 
-    @expand_all_related(TranscriptDiffSerializer)
     def get_queryset(self):
-        queryset = Transcript.objects.order_by('pk')
-        return queryset
+        return eager_load_transcripts(Transcript.objects.order_by('pk'), self.request.query_params)
 
     def get(self, request, *args, **kwargs):
         result = super(TranscriptSearch, self).get(request, *args, **kwargs)
