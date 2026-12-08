@@ -16,6 +16,7 @@
 """
 
 from rest_framework.filters import BaseFilterBackend
+from assembly.models import Assembly
 from tark_web.utils.sequtils import TarkSeqUtils
 from transcript.utils.search_utils import SearchUtils
 
@@ -50,7 +51,12 @@ class CommonFilterBackend(BaseFilterBackend):
     def get_common_related_querysets(cls, request, queryset, view):
         assembly_name = request.query_params.get('assembly_name', None)
         if assembly_name is not None:
-            queryset = queryset.filter(assembly__assembly_name__icontains=assembly_name)
+            # Look up the (few) matching assemblies first and filter on their
+            # IDs. Joining the assembly table makes MySQL sort every matching
+            # row before it can return one page.
+            assembly_ids = list(Assembly.objects.filter(assembly_name__icontains=assembly_name)
+                                .values_list('pk', flat=True))
+            queryset = queryset.filter(assembly__in=assembly_ids)
 
         return queryset
 

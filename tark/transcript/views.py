@@ -71,10 +71,14 @@ def eager_load_transcripts(queryset, query_params):
     The custom HGNCField descriptor on Gene.name is not batched by
     django-auto-prefetch, so gene names are prefetched here, with the same
     primary HGNC name filter the descriptor applies.
+
+    The assembly is prefetched, not joined: with the join, MySQL hash-joins
+    the two-row assembly table and sorts the whole transcript table to find
+    one page, instead of reading the first rows of the primary key.
     """
     expand = requested_expansions(query_params)
 
-    queryset = queryset.select_related('assembly')
+    queryset = queryset.prefetch_related('assembly')
     if 'sequence' in expand:
         queryset = queryset.select_related('sequence')
     if 'transcript_release_set' in expand:
