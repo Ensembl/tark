@@ -53,8 +53,7 @@ version = "2019-01-29 14:22"
 # Set interval for checking status
 pollFreq = 3
 # Longest one call to the EBI alignment service may wait for a reply. Without
-# it a stalled service holds the request thread forever: gunicorn's --timeout
-# does not stop a request on a threaded (gthread) worker.
+# it a stalled service holds a gunicorn worker until --timeout kills it.
 ALIGNMENT_SERVICE_TIMEOUT_SECONDS = 60
 
 logger = logging.getLogger("tark")

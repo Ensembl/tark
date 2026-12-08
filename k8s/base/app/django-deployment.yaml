@@ -26,17 +26,13 @@ spec:
             "/code/gunicorn.conf.py",
             "--bind",
             "0.0.0.0:8000",
+            # Sync workers (the default): each serves one request at a time, so
+            # request capacity per pod is WORKERS. --timeout restarts a worker
+            # stuck on one request for longer than this.
             "--timeout",
             "300",
             "--workers",
             "$(WORKERS)",
-            # Threaded workers: each process serves several requests at once,
-            # so a few slow requests (long DB queries) can't take every slot.
-            # Request capacity per pod is WORKERS x threads.
-            "--worker-class",
-            "gthread",
-            "--threads",
-            "4",
             "tark.wsgi:application"
           ]
         ports:

@@ -16,10 +16,10 @@
 
 A time budget for each request's database work.
 
-With threaded gunicorn workers, gunicorn's --timeout no longer stops a slow
-request, so without this a request could keep running its queries (and hold a
-request slot) long after the ingress has given up on it. Every request gets
-REQUEST_DEADLINE_SECONDS to finish its queries:
+Without this, a slow request keeps running its queries (and holds a gunicorn
+worker) long after the ingress has given up on it, until gunicorn's --timeout
+kills the whole worker. Every request gets REQUEST_DEADLINE_SECONDS to finish
+its queries, and then a 503 response instead:
 
 * before each query, if the budget is spent, RequestDeadlineExceeded is raised
   instead of running it;

@@ -38,8 +38,8 @@ def reply(body):
 @mock.patch("tark_web.utils.sequtils.urlopen")
 class AlignmentServiceCallTest(SimpleTestCase):
     """
-    Request threads must not wait forever on the EBI alignment service: a
-    gthread worker is not restarted by gunicorn's --timeout.
+    Requests must not wait on a stalled EBI alignment service until gunicorn's
+    --timeout kills the worker.
     """
 
     def test_every_call_has_a_timeout(self, mock_urlopen):
