@@ -27,7 +27,13 @@
              style="padding:5px;background-color: #d9edf7 !important;"><strong>TRANSCRIPT DIFF SUMMARY REPORT</strong>
         </div>
 
-        {% if diff_result|length_is:"0" %}
+        {% if diff_error %}
+
+            <div class="alert alert-danger" role="alert">
+                <i class="glyphicon glyphicon-exclamation-sign"></i> {{ diff_error }}
+            </div>
+
+        {% elif not diff_result %}
 
             <strong> No results for the given query. Please check your query parameters again.</strong>
 

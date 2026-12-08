@@ -17,37 +17,34 @@
 
 from unittest import mock
 
-import requests
 from django.test import RequestFactory, SimpleTestCase
 
 from tark_web import views
-
-
-def fake_response(status_code, json_data=None, text=""):
-    response = mock.Mock(status_code=status_code, text=text)
-    response.json.return_value = json_data
-    return response
+from tark_web.utils.apiutils import InternalApiResponse
 
 
 @mock.patch("tark_web.views.render", side_effect=lambda request, template, context=None: (template, context))
-@mock.patch("tark_web.views.requests.get")
+@mock.patch("tark_web.views.ApiUtils.internal_get")
 class SearchLinkTest(SimpleTestCase):
 
     def setUp(self):
         self.request = RequestFactory().get("/web/search_link/ENSG00000140943")
 
     def test_success_renders_results(self, mock_get, mock_render):
-        mock_get.return_value = fake_response(200, json_data=[{"stable_id": "ENST1"}])
+        mock_get.return_value = InternalApiResponse(200, b'[{"stable_id": "ENST1"}]')
 
         template, context = views.search_link(self.request, "ENSG00000140943")
 
         self.assertEqual(template, "search_result.html")
         self.assertEqual(context["search_result"], [{"stable_id": "ENST1"}])
         self.assertIsNone(context["search_error"])
-        self.assertEqual(mock_get.call_args.kwargs["timeout"], views.SEARCH_API_TIMEOUT)
+        request_arg, url_arg = mock_get.call_args.args
+        self.assertIs(request_arg, self.request)
+        self.assertTrue(url_arg.startswith("/api/transcript/search/?"))
+        self.assertTrue(url_arg.endswith("&identifier_field=ENSG00000140943"))
 
-    def test_non_200_renders_error_and_logs_status(self, mock_get, mock_render):
-        mock_get.return_value = fake_response(504, text="Gateway Timeout")
+    def test_error_status_renders_error_and_logs_status(self, mock_get, mock_render):
+        mock_get.return_value = InternalApiResponse(500, b"<html>\n  <body>Server Error</body>\n</html>")
 
         with self.assertLogs("tark", level="ERROR") as logs:
             template, context = views.search_link(self.request, "ENSG00000140943")
@@ -55,24 +52,14 @@ class SearchLinkTest(SimpleTestCase):
         self.assertEqual(template, "search_result.html")
         self.assertEqual(context["search_result"], [])
         self.assertEqual(context["search_error"], views.SEARCH_ERROR_MESSAGE)
-        self.assertIn("status=504", logs.output[0])
+        self.assertEqual(len(logs.output), 1)
+        self.assertIn("status=500", logs.output[0])
         self.assertIn("ENSG00000140943", logs.output[0])
-        self.assertIn("Gateway Timeout", logs.output[0])
-
-    def test_request_exception_renders_error(self, mock_get, mock_render):
-        mock_get.side_effect = requests.Timeout("read timed out")
-
-        with self.assertLogs("tark", level="ERROR") as logs:
-            template, context = views.search_link(self.request, "ENSG00000140943")
-
-        self.assertEqual(template, "search_result.html")
-        self.assertEqual(context["search_error"], views.SEARCH_ERROR_MESSAGE)
-        self.assertIn("read timed out", logs.output[0])
+        # The body snippet is collapsed onto one log line.
+        self.assertIn("<html> <body>Server Error</body> </html>", logs.output[0])
 
     def test_invalid_json_renders_error(self, mock_get, mock_render):
-        response = fake_response(200, text="<html>oops</html>")
-        response.json.side_effect = ValueError("no json")
-        mock_get.return_value = response
+        mock_get.return_value = InternalApiResponse(200, b"<html>oops</html>")
 
         with self.assertLogs("tark", level="ERROR") as logs:
             template, context = views.search_link(self.request, "ENSG00000140943")

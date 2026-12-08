@@ -15,10 +15,13 @@
    limitations under the License.
 """
 
+from unittest import mock
+
 from django.test.testcases import LiveServerTestCase
 from rest_framework.test import APITestCase
 from django.test.client import RequestFactory
-from tark_web.utils.apiutils import ApiUtils
+from tark import request_deadline
+from tark_web.utils.apiutils import ApiUtils, InternalApiResponse
 import json
 from transcript.views import TranscriptList
 from django.test.utils import override_settings
@@ -190,3 +193,55 @@ class TranscriptDiffTest(LiveServerTestCase):
                               'exonsets_diffwith2diffme': [['cumulative_overlap_score', 0]]}
 
         self.assertDictEqual(test_transcript_diff_json, expected_diff_dict)
+
+
+DIFF_URL = ("/api/transcript/diff/?diff_me_stable_id=ENST00000293217.10&diff_me_release=96"
+            "&diff_me_source=Ensembl&diff_me_assembly=GRCh38"
+            "&diff_with_stable_id=ENST00000293217.10&diff_with_release=96"
+            "&diff_with_source=Ensembl&diff_with_assembly=GRCh38")
+
+
+# ./manage.py test transcript.tests.test_transcript_diff.TranscriptDiffLookupFailureTest --settings=tark.settings.test
+class TranscriptDiffLookupFailureTest(APITestCase):
+    """The diff looks up both transcripts in-process; a failed lookup must not crash it."""
+    databases = {"default", "tark"}
+
+    def test_lookup_past_the_request_deadline_returns_503(self):
+        # The request starts at t=0 and every query after that sees t=1000s.
+        clock = iter([0.0])
+        with mock.patch.object(request_deadline.time, "monotonic", side_effect=lambda: next(clock, 1000.0)), \
+                self.assertLogs("tark", level="ERROR") as logs:
+            response = self.client.get(DIFF_URL)
+
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response.content.decode(), request_deadline.DEADLINE_MESSAGE)
+        self.assertIn("Internal API call took too long", logs.output[0])
+        self.assertEqual(logs.output[-1], "ERROR:tark:Request took too long "
+                                          "(transcript lookup for the diff took too long): /api/transcript/diff/")
+
+    def test_lookup_error_returns_api_error(self):
+        with mock.patch("transcript.views.ApiUtils.internal_get", return_value=InternalApiResponse(500)), \
+                self.assertLogs("django.request", level="ERROR"):
+            response = self.client.get(DIFF_URL)
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(response.json(), {"detail": "Could not look up the transcript to compare."})
+
+    def test_transcript_not_found_returns_404(self):
+        # No fixtures in this class, so the first transcript looked up (diff_me) is missing.
+        response = self.client.get(DIFF_URL.replace("diff_me_stable_id=ENST00000293217.10",
+                                                    "diff_me_stable_id=ENST00000999999.1"))
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(response.json(), {
+            "detail": "Transcript not found: ENST00000999999.1 in release 96 (GRCh38, Ensembl)"})
+
+    def test_several_matching_transcripts_returns_400(self):
+        several = InternalApiResponse(200, json.dumps({"count": 2, "results": [{}, {}]}).encode())
+        with mock.patch("transcript.views.ApiUtils.internal_get", return_value=several):
+            response = self.client.get(DIFF_URL)
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.json(), [
+            "2 transcripts match ENST00000293217.10 in release 96 (GRCh38, Ensembl); "
+            "give the stable ID with its version."])

@@ -30,6 +30,12 @@ import json
 sequence = (tuple, list)
 import io
 
+ALIGNMENT_SERVICE_ERROR = "The EBI alignment service is not responding. Please try again later."
+
+
+def alignment_service_error_page(request):
+    return render(request, 'alignment_viewer.html', context={'error_msg': ALIGNMENT_SERVICE_ERROR}, status=503)
+
 
 # Create your views here.
 def align_sequence(request, feature_type, stable_id_a, stable_id_version_a, stable_id_b, stable_id_version_b,
@@ -45,9 +51,10 @@ def align_sequence(request, feature_type, stable_id_a, stable_id_version_a, stab
     #
     jobId = TarkSeqUtils.serviceRun(encoded_pay_load)
     # jobId = "emboss_needle-I20190401-145945-0054-27249118-p2m"
+    if not jobId:
+        return alignment_service_error_page(request)
 
-    if jobId:
-        status = TarkSeqUtils.serviceGetStatus(jobId)
+    status = TarkSeqUtils.serviceGetStatus(jobId)
 
     return render(request, 'alignment_viewer.html', context={'status': status,
                                                              'jobId': jobId,
@@ -93,8 +100,10 @@ def call_align_sequence_clustal(request):
         jobId = TarkSeqUtils.serviceRunClustal(encoded_pay_load)
 
         # jobId= "clustalo-R20191210-155816-0727-14316613-p1m"
-        if jobId:
-            status = TarkSeqUtils.serviceGetStatus(jobId)
+        if not jobId:
+            return JsonResponse({'error': ALIGNMENT_SERVICE_ERROR}, status=503)
+
+        status = TarkSeqUtils.serviceGetStatus(jobId)
 
         data = {'status': status, 'jobId': jobId}
         return JsonResponse(data)
@@ -124,9 +133,10 @@ def align_cds_sequence(request, feature_type,
     # # #
     jobId = TarkSeqUtils.serviceRun(encoded_pay_load)
     # jobId = "emboss_needle-R20190607-121522-0390-94599336-p2m"
+    if not jobId:
+        return alignment_service_error_page(request)
 
-    if jobId:
-        status = TarkSeqUtils.serviceGetStatus(jobId)
+    status = TarkSeqUtils.serviceGetStatus(jobId)
 
     return render(request, 'alignment_viewer.html', context={'status': status,
                                                              'jobId': jobId,
@@ -134,8 +144,9 @@ def align_cds_sequence(request, feature_type,
 
 
 def check_service_status(request, job_id):
-    if job_id:
-        status = TarkSeqUtils.serviceGetStatus(job_id)
+    status = TarkSeqUtils.serviceGetStatus(job_id)
+    if status is None:
+        return JsonResponse({"status": None, "error": ALIGNMENT_SERVICE_ERROR}, status=503)
     return JsonResponse({"status": status})
 
 

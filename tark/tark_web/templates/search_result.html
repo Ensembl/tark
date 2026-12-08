@@ -346,6 +346,7 @@
                     $("#loadingSpinner_qs1_qs2").hide();
                 },
                 error: function (xhr, textStatus, thrownError) {
+                    alert((xhr.responseJSON && xhr.responseJSON.error) || "The alignment could not be submitted. Please try again later.");
                 }
             });
         }
@@ -381,7 +382,7 @@
                         "orderable": false,
                     }],
                     "language": {
-                        "emptyTable": "No results found for query <strong>{{search_identifier }}</strong>. Please try again with different identifier or without the version.",
+                        "emptyTable": "{% if search_error %}{{ search_error }}{% else %}No results found for query <strong>{{search_identifier }}</strong>. Please try again with different identifier or without the version.{% endif %}",
                         "search": "<strong>Filter results:</strong> "
                     }
                 });

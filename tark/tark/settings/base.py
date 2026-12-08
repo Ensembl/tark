@@ -58,6 +58,8 @@ INSTALLED_APPS = [
 MIDDLEWARE = [
     # Keep first so request timing includes every other middleware.
     'monitoring.middleware.PrometheusMiddleware',
+    # Stops a request's database queries once REQUEST_DEADLINE_SECONDS is used up.
+    'tark.request_deadline.RequestDeadlineMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -96,6 +98,20 @@ WSGI_APPLICATION = 'tark.wsgi.application'
 
 DATABASE_ROUTERS = ['tark.routers.TarkRouter']
 
+# MySQL cancels any read-only SELECT that runs longer than this, with error 3024
+# (ER_QUERY_TIMEOUT). Set per connection; 0 disables it.
+# https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_max_execution_time
+# The defaults are for secrets.py files made from an older secrets_template.py.
+DB_QUERY_TIMEOUT_SECONDS = getattr(secrets, 'DB_QUERY_TIMEOUT_SECONDS', 60)
+DB_QUERY_TIMEOUT_SQL = "SESSION max_execution_time={}".format(DB_QUERY_TIMEOUT_SECONDS * 1000)
+
+# Budget for all of one request's queries; see tark/request_deadline.py. 0 disables it.
+REQUEST_DEADLINE_SECONDS = getattr(secrets, 'REQUEST_DEADLINE_SECONDS', 120)
+
+# Outbound calls to EBI web services; 0 disables the limit.
+ALIGNMENT_SERVICE_TIMEOUT_SECONDS = getattr(secrets, 'ALIGNMENT_SERVICE_TIMEOUT_SECONDS', 60)
+LRG_LOOKUP_TIMEOUT_SECONDS = getattr(secrets, 'LRG_LOOKUP_TIMEOUT_SECONDS', 5)
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',
@@ -105,7 +121,7 @@ DATABASES = {
         'HOST': secrets.DATABASE_HOST,
         'PORT': secrets.DATABASE_PORT,
         'OPTIONS': {
-            'init_command': "SET sql_mode='STRICT_TRANS_TABLES'"
+            'init_command': "SET sql_mode='STRICT_TRANS_TABLES', " + DB_QUERY_TIMEOUT_SQL
         }
     },
     'tark': {
@@ -115,6 +131,9 @@ DATABASES = {
         'PASSWORD': secrets.DATABASE_PASSWORD,
         'HOST': secrets.DATABASE_HOST,
         'PORT': secrets.DATABASE_PORT,
+        'OPTIONS': {
+            'init_command': "SET " + DB_QUERY_TIMEOUT_SQL
+        }
     }
 }
 

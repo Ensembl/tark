@@ -49,6 +49,20 @@ class Exon(auto_prefetch.Model):
         managed = False
         db_table = 'exon'
 
+    @classmethod
+    def fetch_sequences(cls, exon_ids=None, transcript_ids=None):
+        """
+        {exon_id: (sequence, seq_checksum)} for the given exons, or for every
+        exon of the given transcripts, in a single query.
+        """
+        queryset = cls.objects.all()
+        if exon_ids is not None:
+            queryset = queryset.filter(exon_id__in=list(exon_ids))
+        if transcript_ids is not None:
+            queryset = queryset.filter(exontranscript__transcript_id__in=list(transcript_ids))
+        rows = queryset.values_list('exon_id', 'sequence__sequence', 'sequence__seq_checksum')
+        return {exon_id: (sequence, seq_checksum) for exon_id, sequence, seq_checksum in rows}
+
 
 class ExonTranscript(auto_prefetch.Model):
     exon_transcript_id = models.AutoField(primary_key=True)

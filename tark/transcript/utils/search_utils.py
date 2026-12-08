@@ -18,6 +18,7 @@
 import re
 from charset_normalizer.api import logger
 import requests
+from django.conf import settings
 import json
 
 
@@ -189,7 +190,8 @@ class SearchUtils(object):
                 hgnc_name
             )
 
-            response = requests.get(host_url_root, timeout=5)
+            # LRG_LOOKUP_TIMEOUT_SECONDS; 0 means no limit.
+            response = requests.get(host_url_root, timeout=settings.LRG_LOOKUP_TIMEOUT_SECONDS or None)
             if response.status_code == 200:
                 search_result_dict = response.json()
 

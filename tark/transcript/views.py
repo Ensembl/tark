@@ -17,7 +17,6 @@
 
 from __future__ import unicode_literals
 from rest_framework import generics
-from tark_drf.utils.decorators import setup_eager_loading, expand_all_related
 from transcript.models import Transcript
 from transcript.drf.serializers import TranscriptSerializer, \
     TranscriptDiffSerializer, TranscriptSearchSerializer, \
@@ -29,11 +28,16 @@ from tark.views import DataTableListApi
 from tark.utils.schema_utils import SchemaUtils
 from rest_framework.pagination import PageNumberPagination
 from tark_web.utils.apiutils import ApiUtils
-import requests
 from translation.models import Translation
+from rest_framework.exceptions import APIException, NotFound, ValidationError
 from rest_framework.response import Response
+from tark.request_deadline import RequestDeadlineExceeded
 from tark.utils.request_utils import RequestUtils
-from exon.models import Exon
+from django.db.models import Prefetch
+from exon.models import Exon, ExonTranscript
+from gene.models import Gene
+from genenames.models import GeneNames
+from release.models import ReleaseSet
 
 import logging
 from tark.utils.exon_utils import ExonUtils
@@ -44,6 +48,54 @@ logger = logging.getLogger(__name__)
 
 class NotPaginatedSetPagination(PageNumberPagination):
     page_size = None
+
+
+def requested_expansions(query_params):
+    """
+    The related fields a request asks TranscriptSerializer to include, read
+    the same way as SerializerMixin.set_related_fields: ?expand=a,b or
+    ?expand_all=true.
+    """
+    if 'expand' in query_params:
+        return {entry.strip() for entry in query_params['expand'].split(',') if entry.strip()}
+    if query_params.get('expand_all') == 'true':
+        return set(TranscriptSerializer.MANY2ONE_SERIALIZER) | set(TranscriptSerializer.ONE2MANY_SERIALIZER)
+    return set()
+
+
+def eager_load_transcripts(queryset, query_params):
+    """
+    Load the related rows the serializer will read, in a fixed number of
+    queries however many transcripts are returned, and nothing it won't read.
+
+    The custom HGNCField descriptor on Gene.name is not batched by
+    django-auto-prefetch, so gene names are prefetched here, with the same
+    primary HGNC name filter the descriptor applies.
+
+    The assembly is prefetched, not joined: with the join, MySQL hash-joins
+    the two-row assembly table and sorts the whole transcript table to find
+    one page, instead of reading the first rows of the primary key.
+    """
+    expand = requested_expansions(query_params)
+
+    queryset = queryset.prefetch_related('assembly')
+    if 'sequence' in expand:
+        queryset = queryset.select_related('sequence')
+    if 'transcript_release_set' in expand:
+        queryset = queryset.prefetch_related(
+            Prefetch('transcript_release_set', queryset=ReleaseSet.objects.select_related('assembly', 'source')))
+    if 'genes' in expand:
+        queryset = queryset.prefetch_related(
+            Prefetch('genes', queryset=Gene.objects.select_related('assembly')),
+            Prefetch('genes__name', queryset=GeneNames.objects.filter(primary_id=1, source='HGNC')))
+    if 'translations' in expand:
+        queryset = queryset.prefetch_related(
+            Prefetch('translations', queryset=Translation.objects.select_related('assembly')))
+    if 'exons' in expand:
+        # The serializer reads exons through the exon_transcript rows (for exon_order).
+        queryset = queryset.prefetch_related(
+            Prefetch('exontranscript_set', queryset=ExonTranscript.objects.select_related('exon__assembly')))
+    return queryset
 
 
 class TranscriptManeList(generics.ListAPIView):
@@ -60,10 +112,8 @@ class TranscriptList(generics.ListAPIView):
     serializer_class = TranscriptSerializer
     filter_backends = (TranscriptFilterBackend,)
 
-    @setup_eager_loading(TranscriptSerializer)
     def get_queryset(self):
-        queryset = Transcript.objects.order_by('pk')
-        return queryset
+        return eager_load_transcripts(Transcript.objects.order_by('pk'), self.request.query_params)
 
 
 class TranscriptDatatableView(DataTableListApi):
@@ -82,10 +132,8 @@ class TranscriptDetail(generics.ListAPIView):
     serializer_class = TranscriptSerializer
     filter_backends = (TranscriptDetailFilterBackend,)
 
-    @setup_eager_loading(TranscriptSerializer)
     def get_queryset(self):
-        queryset = Transcript.objects.order_by('pk')
-        return queryset
+        return eager_load_transcripts(Transcript.objects.order_by('pk'), self.request.query_params)
 
 
 class TranscriptDiff(generics.ListAPIView):
@@ -133,18 +181,41 @@ class TranscriptDiff(generics.ListAPIView):
 
         return Response(compare_results)
 
+    @staticmethod
+    def describe_diff_query(diff_query_params):
+        stable_id = diff_query_params.get("stable_id") or ""
+        if diff_query_params.get("stable_id_version"):
+            stable_id += "." + diff_query_params["stable_id_version"]
+        return "%s in release %s (%s, %s)" % (
+            stable_id, diff_query_params.get("release_short_name"),
+            diff_query_params.get("assembly_name"), diff_query_params.get("source_name"))
+
     def get_search_results(self, request, diff_query_params, attach_translation_seq=True, attach_exon_seq=True,
                            attach_gene=True, attach_mane=True, attach_cds=True):
 
-        host_url = ApiUtils.get_host_url(request)
         query_url = "/api/transcript/?"
 
         query_param_string = RequestUtils.get_query_param_string(diff_query_params)
         query_url = query_url + query_param_string
 
-        response = requests.get(host_url + query_url)
-        if response.status_code == 200:
-            search_result = response.json()
+        response = ApiUtils.internal_get(request, query_url)
+        if response.status_code == 503:
+            # A query hit the per-query limit or the request deadline; the
+            # deadline middleware turns this into the 503 "took too long" response.
+            raise RequestDeadlineExceeded("transcript lookup for the diff took too long")
+        if response.status_code != 200:
+            # internal_get has already logged why.
+            raise APIException("Could not look up the transcript to compare.")
+        search_result = response.json()
+
+        # The comparison needs exactly one transcript on each side.
+        found = search_result.get("count")
+        if found != 1:
+            description = self.describe_diff_query(diff_query_params)
+            if not found:
+                raise NotFound("Transcript not found: " + description)
+            raise ValidationError("%s transcripts match %s; give the stable ID with its version."
+                                  % (found, description))
 
         if search_result is not None and "count" in search_result and search_result[
             "count"] == 1 and "results" in search_result:
@@ -176,17 +247,13 @@ class TranscriptDiff(generics.ListAPIView):
             if attach_exon_seq is True:
                 if "exons" in search_result:
                     all_exons = search_result["exons"]
+                    exon_sequences = Exon.fetch_sequences(
+                        exon_ids=[exon["exon_id"] for exon in all_exons if "exon_id" in exon])
                     new_exons = []
                     for exon in all_exons:
-                        if "exon_id" in exon:
-                            current_exon_query_set = Exon.objects.filter(exon_id=exon["exon_id"]).select_related(
-                                'sequence')  # @IgnorePep8
-
-                            if current_exon_query_set is not None and len(current_exon_query_set) == 1:
-                                current_exon_with_sequence = current_exon_query_set[0]
-                                exon["sequence"] = current_exon_with_sequence.sequence.sequence
-                                exon["seq_checksum"] = current_exon_with_sequence.sequence.seq_checksum
-                                new_exons.append(exon)
+                        if "exon_id" in exon and exon["exon_id"] in exon_sequences:
+                            exon["sequence"], exon["seq_checksum"] = exon_sequences[exon["exon_id"]]
+                            new_exons.append(exon)
 
                     if len(new_exons) > 0:
                         search_result["exons"] = new_exons
@@ -211,10 +278,15 @@ class TranscriptSearch(generics.ListAPIView):
     filter_backends = (TranscriptSearchFilterBackend,)
     pagination_class = NotPaginatedSetPagination
 
-    @expand_all_related(TranscriptDiffSerializer)
     def get_queryset(self):
-        queryset = Transcript.objects.order_by('pk')
-        return queryset
+        return Transcript.objects.all()
+
+    def filter_queryset(self, queryset):
+        # Eager-load (and order) after filtering, so it applies to the queryset
+        # that is actually serialized: a RefSeq CDS HGVS search such as
+        # NM_004006.2:c.4375C>T returns a new queryset instead of filtering this one.
+        queryset = super(TranscriptSearch, self).filter_queryset(queryset)
+        return eager_load_transcripts(queryset.order_by('pk'), self.request.query_params)
 
     def get(self, request, *args, **kwargs):
         result = super(TranscriptSearch, self).get(request, *args, **kwargs)
