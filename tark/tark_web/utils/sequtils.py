@@ -25,6 +25,7 @@ import re
 import logging
 import platform
 import time
+from django.conf import settings
 from tark_web.utils.apiutils import ApiUtils
 from translation.models import Translation
 from tark.utils.exon_utils import ExonUtils
@@ -52,14 +53,19 @@ baseUrl = "https://www.ebi.ac.uk/Tools/services/rest/emboss_needle"
 version = "2019-01-29 14:22"
 # Set interval for checking status
 pollFreq = 3
-# Longest one call to the EBI alignment service may wait for a reply. Without
-# it a stalled service holds a gunicorn worker until --timeout kills it.
-ALIGNMENT_SERVICE_TIMEOUT_SECONDS = 60
-
 logger = logging.getLogger("tark")
 
 
 class TarkSeqUtils(object):
+
+    @classmethod
+    def service_timeout(cls):
+        """
+        Seconds one call to the EBI alignment service may wait for a reply
+        (ALIGNMENT_SERVICE_TIMEOUT_SECONDS; None means no limit). Without it a
+        stalled service holds a gunicorn worker until --timeout kills it.
+        """
+        return settings.ALIGNMENT_SERVICE_TIMEOUT_SECONDS or None
 
     @classmethod
     def fetch_fasta_sequence(
@@ -262,7 +268,7 @@ class TarkSeqUtils(object):
             http_headers = {"User-Agent": user_agent}
             req = Request(requestUrl, None, http_headers)
             # Make the submission (HTTP POST).
-            reqH = urlopen(req, requestData, timeout=ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
+            reqH = urlopen(req, requestData, timeout=cls.service_timeout())
             jobId = unicode(reqH.read(), "utf-8")
             reqH.close()
         # HTTPError, URLError and socket timeouts are all OSErrors.
@@ -286,7 +292,7 @@ class TarkSeqUtils(object):
             http_headers = {"User-Agent": user_agent}
             req = Request(requestUrl, None, http_headers)
             # Make the submission (HTTP POST).
-            reqH = urlopen(req, requestData, timeout=ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
+            reqH = urlopen(req, requestData, timeout=cls.service_timeout())
             jobId = unicode(reqH.read(), "utf-8")
             reqH.close()
         except OSError as ex:
@@ -323,7 +329,7 @@ class TarkSeqUtils(object):
             http_headers = {"User-Agent": user_agent}
             req = Request(url, None, http_headers)
             # Make the request (HTTP GET).
-            reqH = urlopen(req, timeout=ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
+            reqH = urlopen(req, timeout=cls.service_timeout())
             resp = reqH.read()
             contenttype = reqH.info()
 

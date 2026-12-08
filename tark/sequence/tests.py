@@ -21,10 +21,9 @@ from io import BytesIO
 from unittest import mock
 from urllib.error import HTTPError, URLError
 
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 
 from sequence import views
-from tark_web.utils import sequtils
 from tark_web.utils.sequtils import TarkSeqUtils
 
 
@@ -42,16 +41,22 @@ class AlignmentServiceCallTest(SimpleTestCase):
     --timeout kills the worker.
     """
 
-    def test_every_call_has_a_timeout(self, mock_urlopen):
+    def call_service_timeouts(self, mock_urlopen):
+        """Make every kind of call and return the timeout each one used."""
         mock_urlopen.return_value = reply("FINISHED")
-
         TarkSeqUtils.serviceRun(b"data")
         TarkSeqUtils.serviceRunClustal(b"data")
         TarkSeqUtils.serviceGetStatus("job-1")
-
         self.assertEqual(mock_urlopen.call_count, 3)
-        for call in mock_urlopen.call_args_list:
-            self.assertEqual(call.kwargs["timeout"], sequtils.ALIGNMENT_SERVICE_TIMEOUT_SECONDS)
+        return [call.kwargs["timeout"] for call in mock_urlopen.call_args_list]
+
+    @override_settings(ALIGNMENT_SERVICE_TIMEOUT_SECONDS=7)
+    def test_every_call_uses_the_configured_timeout(self, mock_urlopen):
+        self.assertEqual(self.call_service_timeouts(mock_urlopen), [7, 7, 7])
+
+    @override_settings(ALIGNMENT_SERVICE_TIMEOUT_SECONDS=0)
+    def test_zero_means_no_timeout(self, mock_urlopen):
+        self.assertEqual(self.call_service_timeouts(mock_urlopen), [None, None, None])
 
     def test_success_returns_reply(self, mock_urlopen):
         mock_urlopen.return_value = reply("emboss_needle-job-1")

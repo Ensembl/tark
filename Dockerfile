@@ -52,10 +52,10 @@ EXPOSE 8000
 
 # Run gunicorn as the container's main process (used by Docker Compose; Kubernetes
 # sets its own args in k8s/base/app/django-deployment.yaml).
-# Sync workers with the same --timeout as Kubernetes. Without a proxy in front
-# (as in Kubernetes), a browser's idle spare connection holds a sync worker
-# until --timeout, so run several or every request queues behind it. Extra
-# gunicorn flags can be passed with GUNICORN_CMD_ARGS.
-CMD ["gunicorn", "--config", "/code/gunicorn.conf.py", "--bind", "0.0.0.0:8000", "--timeout", "300", \
+# Sync workers, as in Kubernetes. Without a proxy in front (as in Kubernetes), a
+# browser's idle spare connection holds a sync worker until the worker timeout
+# (GUNICORN_TIMEOUT_SECONDS, read in gunicorn.conf.py), so run several or every
+# request queues behind it. Extra gunicorn flags can be passed with GUNICORN_CMD_ARGS.
+CMD ["gunicorn", "--config", "/code/gunicorn.conf.py", "--bind", "0.0.0.0:8000", \
      "--workers", "6", "tark.wsgi:application"]
 # CMD ["python", "tark/manage.py", "runserver", "0.0.0.0:8000"]

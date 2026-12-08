@@ -108,6 +108,10 @@ DB_QUERY_TIMEOUT_SQL = "SESSION max_execution_time={}".format(DB_QUERY_TIMEOUT_S
 # Budget for all of one request's queries; see tark/request_deadline.py. 0 disables it.
 REQUEST_DEADLINE_SECONDS = getattr(secrets, 'REQUEST_DEADLINE_SECONDS', 120)
 
+# Outbound calls to EBI web services; 0 disables the limit.
+ALIGNMENT_SERVICE_TIMEOUT_SECONDS = getattr(secrets, 'ALIGNMENT_SERVICE_TIMEOUT_SECONDS', 60)
+LRG_LOOKUP_TIMEOUT_SECONDS = getattr(secrets, 'LRG_LOOKUP_TIMEOUT_SECONDS', 5)
+
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.mysql',

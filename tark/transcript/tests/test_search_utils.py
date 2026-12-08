@@ -15,6 +15,9 @@
    limitations under the License.
 """
 
+from unittest import mock
+
+from django.test import override_settings
 from django.test.testcases import TestCase
 from transcript.utils.search_utils import SearchUtils
 
@@ -80,6 +83,19 @@ class SearchUtilsTest(TestCase):
 
         self.assertEqual(SearchUtils.get_identifier_type("13: 32315474-32400266"),
                          SearchUtils.GENOMIC_LOCATION, "Got the right id_type for " + SearchUtils.GENOMIC_LOCATION)
+
+    @override_settings(LRG_LOOKUP_TIMEOUT_SECONDS=3)
+    @mock.patch("transcript.utils.search_utils.requests.get")
+    def test_lrg_lookup_uses_the_configured_timeout(self, mock_get):
+        mock_get.return_value.status_code = 200
+        mock_get.return_value.json.return_value = {"hitCount": 1, "entries": [{"id": "LRG_1", "source": "lrg"}]}
+
+        self.assertEqual(SearchUtils.get_lrg_id_from_hgnc_name("COL1A1"), "LRG_1")
+        self.assertEqual(mock_get.call_args.kwargs["timeout"], 3)
+
+        with override_settings(LRG_LOOKUP_TIMEOUT_SECONDS=0):
+            SearchUtils.get_lrg_id_from_hgnc_name("COL1A1")
+        self.assertIsNone(mock_get.call_args.kwargs["timeout"])
 
     def test_get_lrg_id_from_hgnc_name(self):
         self.assertEqual(SearchUtils.get_lrg_id_from_hgnc_name("COL1A1"), "LRG_1", "Got the right LRG id back")

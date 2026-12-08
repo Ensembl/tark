@@ -33,3 +33,11 @@ DB_QUERY_TIMEOUT_SECONDS = 60
 # Time budget for all of one request's database queries, in seconds (see
 # tark/request_deadline.py). 0 disables it.
 REQUEST_DEADLINE_SECONDS = 120
+
+# Longest one call to the EBI alignment service (EMBOSS Needle, Clustal Omega)
+# may wait for a reply, in seconds. 0 disables the limit.
+ALIGNMENT_SERVICE_TIMEOUT_SECONDS = 60
+
+# Longest the LRG ID lookup (EBI Search) on the transcript details page may
+# wait for a reply, in seconds. 0 disables the limit.
+LRG_LOOKUP_TIMEOUT_SECONDS = 5
