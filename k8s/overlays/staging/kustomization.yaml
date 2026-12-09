@@ -20,3 +20,4 @@ patches:
 - path: ingress/ingress-patch.yaml
 components:
 - ../../components/monitoring
+- ../../components/anubis

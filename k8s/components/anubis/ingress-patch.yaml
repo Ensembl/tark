@@ -1,0 +1,16 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: tark-ingress
+  annotations:
+    # Cookie affinity: keep each visitor on one pod, so the Anubis instance
+    # that issued a challenge is also the one that checks the answer (the
+    # challenge state is in that pod's memory, see botPolicy.yaml).
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/session-cookie-name: "tark-route"
+    # Required with use-regex: a regex path can't be the cookie path.
+    nginx.ingress.kubernetes.io/session-cookie-path: "/"
+    # Same lifetime as the Anubis cookie (7 days).
+    nginx.ingress.kubernetes.io/session-cookie-max-age: "604800"
+    nginx.ingress.kubernetes.io/session-cookie-secure: "true"
+    nginx.ingress.kubernetes.io/session-cookie-samesite: "Lax"

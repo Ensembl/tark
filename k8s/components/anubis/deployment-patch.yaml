@@ -1,0 +1,86 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: django-deployment
+spec:
+  template:
+    spec:
+      containers:
+      - name: anubis
+        image: ghcr.io/techarohq/anubis:v1.28.2
+        imagePullPolicy: IfNotPresent
+        env:
+        - name: BIND
+          value: ":8923"
+        # gunicorn in the django-container, same pod.
+        - name: TARGET
+          value: "http://localhost:8000"
+        - name: METRICS_BIND
+          value: ":9090"
+        - name: POLICY_FNAME
+          value: /etc/anubis/botPolicy.yaml
+        # The client's IP. ingress-nginx's X-Real-IP is the upstream load
+        # balancer's address for every visitor; the load balancer puts the
+        # real one in X-Cluster-Client-Ip, which nginx passes through. Anubis
+        # uses this header as-is: a request without it, or with anything but a
+        # single IP in it, gets an error page instead of the site.
+        - name: CUSTOM_REAL_IP_HEADER
+          value: X-Cluster-Client-Ip
+        # Tark serves its own robots.txt; Anubis' would disallow every crawler.
+        - name: SERVE_ROBOTS_TXT
+          value: "false"
+        # Only redirect back to this site after a challenge (no open redirect).
+        - name: REDIRECT_DOMAINS
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: ANUBIS_REDIRECT_DOMAINS
+        # Shared by all replicas; see kustomization.yaml for how to create it.
+        - name: ED25519_PRIVATE_KEY_HEX
+          valueFrom:
+            secretKeyRef:
+              name: anubis-key
+              key: ED25519_PRIVATE_KEY_HEX
+        ports:
+        - name: anubis
+          containerPort: 8923
+        - name: anubis-metrics
+          containerPort: 9090
+        # /healthz on the metrics server is what `anubis --healthcheck` checks.
+        readinessProbe:
+          httpGet:
+            path: /healthz
+            port: anubis-metrics
+          periodSeconds: 10
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: anubis-metrics
+          periodSeconds: 20
+          failureThreshold: 3
+        resources:
+          requests:
+            cpu: 250m
+            memory: 256Mi
+          limits:
+            cpu: 750m
+            memory: 256Mi
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 1000
+          runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
+        volumeMounts:
+        - name: anubis-policy
+          mountPath: /etc/anubis
+          readOnly: true
+      volumes:
+      - name: anubis-policy
+        configMap:
+          name: anubis-policy

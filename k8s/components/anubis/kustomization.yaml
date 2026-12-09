@@ -1,0 +1,42 @@
+# Anubis bot protection for Tark (https://anubis.techaro.lol). Included by the
+# staging overlay only, for now.
+#
+# Anubis runs as a sidecar in each Django pod and sits between the Service and
+# gunicorn:
+#
+#   ingress-nginx -> Service :8000 -> anubis :8923 -> gunicorn localhost:8000
+#
+# Clients that look like browsers get a short proof-of-work challenge once and
+# then a signed cookie; scripts and API clients with non-browser user agents
+# pass straight through (Anubis' default policy, see botPolicy.yaml).
+#
+# Before the first deploy to a namespace, create the key Anubis signs its
+# cookies with. Every replica must use the same key, or a cookie issued by one
+# pod is rejected by the next:
+#
+#   kubectl create secret generic anubis-key -n <namespace> \
+#     --from-literal=ED25519_PRIVATE_KEY_HEX=$(openssl rand -hex 32)
+#
+# The including overlay must also set ANUBIS_REDIRECT_DOMAINS in its app
+# config (the site's host name), so Anubis only redirects back to this site
+# after a challenge.
+#
+# Monitoring: Anubis' Prometheus metrics are scraped through the
+# "anubis-metrics" Service port by the tark-anubis ServiceMonitor. That needs
+# the Service's app: django label, which the monitoring component also sets.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+- servicemonitor.yaml
+
+# The hash suffix in the generated name rolls the pods when the policy changes.
+configMapGenerator:
+- name: anubis-policy
+  files:
+  - botPolicy.yaml
+
+patches:
+- path: deployment-patch.yaml
+- path: service-patch.yaml
+- path: ingress-patch.yaml
