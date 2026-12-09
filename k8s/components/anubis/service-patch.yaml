@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: django-cluster-ip-service
+spec:
+  ports:
+  # The ingress still routes to port 8000; that port now leads to Anubis
+  # instead of straight to gunicorn.
+  - name: http
+    port: 8000
+    targetPort: anubis
+  # Cluster-internal only, for Prometheus (components/anubis-monitoring).
+  - name: anubis-metrics
+    port: 9090
+    targetPort: anubis-metrics

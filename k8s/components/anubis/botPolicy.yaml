@@ -1,0 +1,82 @@
+# Anubis bot policy for Tark. Format and rule reference:
+# https://anubis.techaro.lol/docs/admin/policies
+#
+# Rules run in order. ALLOW, DENY and CHALLENGE rules stop at the first match;
+# WEIGH rules add up a score that the thresholds below turn into an action.
+bots:
+  # Tark's CSS, JS and images (served by whitenoise) are cheap and harmless.
+  - name: tark-static-files
+    path_regex: ^/static/
+    action: ALLOW
+
+  # Anubis' default rules: deny known-bad and AI scraper bots, allow verified
+  # search engines and well-known/favicon/robots.txt, and give anything with a
+  # browser user agent ("Mozilla"/"Opera") weight 10, which is challenged.
+  # Anything else, such as curl, scripts and API clients, gets no weight and
+  # passes, so the REST API under /api/ keeps working for programmatic users.
+  # The site's own pages call /api/ from the browser, which already holds the
+  # Anubis cookie by then.
+  - import: (data)/meta/default-config.yaml
+
+dnsbl: false
+
+# Anubis' scraper trap: a hidden link that browsers ignore and scrapers follow.
+# Once a user agent and a /24 network have each been seen in it 25 times,
+# their requests get +30 weight (the hardest challenge). This needs real
+# client IPs, which Anubis gets from the load balancer's X-Cluster-Client-Ip
+# (CUSTOM_REAL_IP_HEADER in deployment-patch.yaml; checked on staging: the
+# load balancer replaces any client-supplied value). Without them every
+# visitor would share one address and be penalised together.
+honeypot:
+  enabled: true
+  implementation: naive
+
+# In-memory challenge state. A challenge must be answered by the same Anubis
+# instance that issued it; the ingress' cookie affinity (ingress-patch.yaml)
+# keeps each visitor on one pod. Once passed, the signed cookie is accepted by
+# every pod, since they share the signing key.
+store:
+  backend: memory
+  parameters: {}
+
+# Anubis' default thresholds, spelled out so the challenge difficulty is
+# visible here (it is no longer set with a DIFFICULTY environment variable).
+thresholds:
+  - name: minimal-suspicion
+    expression: weight <= 0
+    action: ALLOW
+  - name: mild-suspicion
+    expression:
+      all:
+        - weight > 0
+        - weight < 10
+    action: CHALLENGE
+    challenge:
+      algorithm: metarefresh
+      difficulty: 1
+  # Plain browsers (weight 10) land here: a proof of work that takes well under
+  # a second.
+  - name: moderate-suspicion
+    expression:
+      all:
+        - weight >= 10
+        - weight < 20
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 2
+  - name: mild-proof-of-work
+    expression:
+      all:
+        - weight >= 20
+        - weight < 30
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 4
+  - name: extreme-suspicion
+    expression: weight >= 30
+    action: CHALLENGE
+    challenge:
+      algorithm: fast
+      difficulty: 6

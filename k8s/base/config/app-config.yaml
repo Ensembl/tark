@@ -18,6 +18,11 @@ data:
   # Seconds before gunicorn kills a worker stuck on one request (gunicorn
   # --timeout; 0 = no limit). Keep it above REQUEST_DEADLINE_SECONDS.
   GUNICORN_TIMEOUT_SECONDS: "300"
+  # Header the EBI load balancer puts the visitor's IP in, for Anubis
+  # (components/anubis). Set to "" to make Anubis use ingress-nginx's
+  # X-Real-IP instead (the load balancer's address for every visitor) if the
+  # header ever goes missing: Anubis shows an error page without it.
+  ANUBIS_CUSTOM_REAL_IP_HEADER: "X-Cluster-Client-Ip"
   # these guys allow the app to connect to the internet
   # https://www.ebi.ac.uk/seqdb/confluence/display/EXT/Web+Production+Kubernetes+Service
   HTTP_PROXY: http://hh-wwwcache.ebi.ac.uk:3128

@@ -1,0 +1,8 @@
+# Prometheus scraping for the Anubis sidecars (components/anubis). Include it
+# together with components/monitoring, which labels the Service app: django
+# for the ServiceMonitor to select. Fallback leaves both out.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+
+resources:
+- servicemonitor.yaml

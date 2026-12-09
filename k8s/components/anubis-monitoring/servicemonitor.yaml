@@ -1,0 +1,19 @@
+# Tells the Prometheus Operator to scrape the Anubis sidecars' metrics
+# (anubis_policy_results, anubis_challenges_issued, ...). Like tark-django in
+# the monitoring component, it only matches the Service in its own namespace.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: tark-anubis
+  labels:
+    # Must match the Prometheus resource's serviceMonitorSelector.
+    release: prometheus
+spec:
+  selector:
+    matchLabels:
+      app: django
+  endpoints:
+  - port: anubis-metrics
+    path: /metrics
+    interval: 30s
+    scrapeTimeout: 10s

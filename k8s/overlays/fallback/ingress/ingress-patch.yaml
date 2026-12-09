@@ -4,6 +4,14 @@ apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: tark-ingress
+  annotations:
+    # Kept at the live values (base has 300) while the hx cluster's
+    # ingress-nginx admission webhook times out: any change to this ingress
+    # fails `kubectl apply`, and so the fallback deploy. Restore 300 (remove
+    # these two lines) once EBI webadmin have fixed the webhook. Until then a
+    # request slower than 120s gets nginx's 504 here rather than the app's 503.
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "120"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "120"
 spec:
   ingressClassName: nginx
   rules:
