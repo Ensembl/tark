@@ -2,9 +2,6 @@ apiVersion: v1
 kind: Service
 metadata:
   name: django-cluster-ip-service
-  labels:
-    # Selected by the ServiceMonitor in servicemonitor.yaml.
-    app: django
 spec:
   ports:
   # The ingress still routes to port 8000; that port now leads to Anubis
@@ -12,7 +9,7 @@ spec:
   - name: http
     port: 8000
     targetPort: anubis
-  # Cluster-internal only, for Prometheus.
+  # Cluster-internal only, for Prometheus (components/anubis-monitoring).
   - name: anubis-metrics
     port: 9090
     targetPort: anubis-metrics

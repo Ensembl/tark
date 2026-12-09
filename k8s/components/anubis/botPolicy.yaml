@@ -20,13 +20,16 @@ bots:
 
 dnsbl: false
 
-# Off until we have confirmed on staging that Anubis sees real client IPs
-# (CUSTOM_REAL_IP_HEADER in deployment-patch.yaml). Without them every visitor
-# shares the load balancer's address, so Anubis would count all honeypot hits
-# as one network and could penalise every user who shares a common browser
-# user agent with a scraper.
+# Anubis' scraper trap: a hidden link that browsers ignore and scrapers follow.
+# Once a user agent and a /24 network have each been seen in it 25 times,
+# their requests get +30 weight (the hardest challenge). This needs real
+# client IPs, which Anubis gets from the load balancer's X-Cluster-Client-Ip
+# (CUSTOM_REAL_IP_HEADER in deployment-patch.yaml; checked on staging: the
+# load balancer replaces any client-supplied value). Without them every
+# visitor would share one address and be penalised together.
 honeypot:
-  enabled: false
+  enabled: true
+  implementation: naive
 
 # In-memory challenge state. A challenge must be answered by the same Anubis
 # instance that issued it; the ingress' cookie affinity (ingress-patch.yaml)

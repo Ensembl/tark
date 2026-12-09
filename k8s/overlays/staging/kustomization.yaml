@@ -21,3 +21,4 @@ patches:
 components:
 - ../../components/monitoring
 - ../../components/anubis
+- ../../components/anubis-monitoring

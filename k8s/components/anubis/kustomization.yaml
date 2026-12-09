@@ -1,5 +1,5 @@
 # Anubis bot protection for Tark (https://anubis.techaro.lol). Included by the
-# staging overlay only, for now.
+# staging, production and fallback overlays.
 #
 # Anubis runs as a sidecar in each Django pod and sits between the Service and
 # gunicorn:
@@ -12,23 +12,22 @@
 #
 # Before the first deploy to a namespace, create the key Anubis signs its
 # cookies with. Every replica must use the same key, or a cookie issued by one
-# pod is rejected by the next:
+# pod is rejected by the next. Give production and fallback the same key, so
+# visitors keep their cookie when tark.ensembl.org fails over:
 #
 #   kubectl create secret generic anubis-key -n <namespace> \
-#     --from-literal=ED25519_PRIVATE_KEY_HEX=$(openssl rand -hex 32)
+#     --from-literal=ED25519_PRIVATE_KEY_HEX=<64 hex characters, e.g. from openssl rand -hex 32>
 #
 # The including overlay must also set ANUBIS_REDIRECT_DOMAINS in its app
 # config (the site's host name), so Anubis only redirects back to this site
-# after a challenge.
+# after a challenge. ANUBIS_CUSTOM_REAL_IP_HEADER comes from the base app
+# config.
 #
-# Monitoring: Anubis' Prometheus metrics are scraped through the
-# "anubis-metrics" Service port by the tark-anubis ServiceMonitor. That needs
-# the Service's app: django label, which the monitoring component also sets.
+# Monitoring: Anubis serves Prometheus metrics on the "anubis-metrics" Service
+# port. Overlays with Prometheus also include components/anubis-monitoring,
+# which scrapes them.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
-
-resources:
-- servicemonitor.yaml
 
 # The hash suffix in the generated name rolls the pods when the policy changes.
 configMapGenerator:

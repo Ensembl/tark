@@ -21,11 +21,15 @@ spec:
           value: /etc/anubis/botPolicy.yaml
         # The client's IP. ingress-nginx's X-Real-IP is the upstream load
         # balancer's address for every visitor; the load balancer puts the
-        # real one in X-Cluster-Client-Ip, which nginx passes through. Anubis
-        # uses this header as-is: a request without it, or with anything but a
-        # single IP in it, gets an error page instead of the site.
+        # real one in X-Cluster-Client-Ip (ANUBIS_CUSTOM_REAL_IP_HEADER in the
+        # app config), which nginx passes through. Anubis uses this header
+        # as-is: a request without it, or with anything but a single IP in it,
+        # gets an error page instead of the site.
         - name: CUSTOM_REAL_IP_HEADER
-          value: X-Cluster-Client-Ip
+          valueFrom:
+            configMapKeyRef:
+              name: app-config
+              key: ANUBIS_CUSTOM_REAL_IP_HEADER
         # Tark serves its own robots.txt; Anubis' would disallow every crawler.
         - name: SERVE_ROBOTS_TXT
           value: "false"
